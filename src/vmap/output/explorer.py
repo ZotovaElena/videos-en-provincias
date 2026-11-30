@@ -21,6 +21,23 @@ from vmap.output.static_map import NEIGHBOURS, label_point, unit_colors
 from vmap.territory import units as un
 
 LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/leaflet"
+# Callouts, kept by hand: labels of small or crowded units sit at (lat, lon), usually in the sea, joined to the
+# unit by a thin line. The direction says on which side of that point the text goes (Leaflet tooltip
+# direction): Bizkaia's text grows to the west and Gipuzkoa's to the east, so they never collide.
+CALLOUTS = {
+    "48": (43.72, -2.95, "left"),       # Bizkaia
+    "20": (43.72, -2.05, "right"),      # Gipuzkoa
+    "01": (44.30, -2.50, "top"),        # Araba/Álava, line between the two above
+    "51": (35.92, -6.25, "left"),       # Ceuta, Atlantic
+    "52": (35.75, -2.70, "top"),        # Melilla, Alborán sea
+    "07-MEN": (40.25, 4.30, "top"),     # Menorca
+    "07-IBI": (39.35, 1.20, "top"),     # Eivissa / Ibiza
+    "07-FOR": (38.45, 1.45, "bottom"),  # Formentera
+    "38-LPA": (28.70, -18.10, "left"),  # La Palma
+    "38-HIE": (27.55, -18.00, "bottom"),  # El Hierro
+    "38-GOM": (27.90, -17.25, "bottom"),  # La Gomera
+    "35-GRA": (29.45, -13.50, "top"),   # La Graciosa
+}
 
 
 def _num(x):
@@ -70,10 +87,12 @@ def build_data() -> dict:
         if bool(wr["has_data"]):
             win = {"s": _str(wr["song_display"]), "a": _str(wr["artist_display"]), "m": _str(wr["mark"]) or "",
                    "url": _str(wr["youtube_url"]), "v": _num(wr["view_count"]), "c": _str(wr["clip_id"])}
-        feats.append({"type": "Feature", "geometry": r.geometry.__geo_interface__,
-                      "properties": {"id": r["unit_id"], "name": r["name"], "color": colors[r["unit_id"]],
-                                     "win": win, "lab": [round(lab[r["unit_id"]].y, 5),
-                                                         round(lab[r["unit_id"]].x, 5)]}})
+        props = {"id": r["unit_id"], "name": r["name"], "color": colors[r["unit_id"]], "win": win,
+                 "lab": [round(lab[r["unit_id"]].y, 5), round(lab[r["unit_id"]].x, 5)]}
+        if r["unit_id"] in CALLOUTS:
+            lat, lon, direction = CALLOUTS[r["unit_id"]]
+            props.update(co=[lat, lon], dir=direction)
+        feats.append({"type": "Feature", "geometry": r.geometry.__geo_interface__, "properties": props})
     ne = gpd.read_file(config.RAW / "naturalearth" / "ne_10m_admin_0_countries.shp")
     ne = ne[ne["ADM0_A3"].isin(NEIGHBOURS)].clip((-20, 26, 6, 45))
     ne["geometry"] = ne.geometry.simplify(0.01, preserve_topology=True)
@@ -111,7 +130,7 @@ a{color:var(--accent)} .song b,.leaflet-popup-content b{font-weight:700} .muted{
 .ev a{font-size:11px;margin-right:6px}
 .lbl{background:transparent;border:0;box-shadow:none;font-size:12.5px;font-weight:500;color:#1a1a1a;text-align:center;
 white-space:normal;width:150px;line-height:1.2;padding:0;cursor:pointer}
-.lbl::before{display:none} .lbl b{font-weight:800} .lbl .n{font-size:15px;font-weight:700}
+.lbl::before{display:none} .lbl-left{text-align:right} .lbl-right{text-align:left} .lbl b{font-weight:800} .lbl .n{font-size:15px;font-weight:700}
 footer{font-size:11px;color:var(--muted);margin-top:16px;border-top:1px solid var(--line);padding-top:8px}
 button{font:inherit;font-size:12px}
 .legend{flex:none;font-size:12px;color:var(--muted);margin:0 0 8px;display:flex;flex-wrap:wrap;gap:2px 14px}
@@ -173,12 +192,18 @@ L.geoJSON(DATA.neighbours, {style:{color:"#b8ab8f",weight:0.6,fillColor:"#eee6d3
 const unitLayer = L.geoJSON(DATA.units, {style: styleUnit, onEachFeature: (f, layer) => {
   layer.on("click", () => showUnit(f.properties.id));
 }}).addTo(map);
-// labels sit on a point inside the largest part of each unit (not on an islet or in the sea)
+// labels sit on a point inside the largest part of each unit (not on an islet or in the sea); small or crowded
+// units have a callout: the label at a hand-picked point (CALLOUTS in explorer.py), a thin line and a dot
 const labelLayer = L.layerGroup().addTo(map); const labels = {};
 for (const f of DATA.units.features){
-  const t = L.tooltip({permanent:true, direction:"center", className:"lbl", interactive:true})
-    .setLatLng(f.properties.lab).setContent("");
-  t.on("click", () => showUnit(f.properties.id)); labels[f.properties.id] = t; labelLayer.addLayer(t);
+  const p = f.properties, dir = p.dir || "center";
+  if (p.co) {
+    L.polyline([p.lab, p.co], {color:"#555", weight:1, interactive:false}).addTo(labelLayer);
+    L.circleMarker(p.lab, {radius:2.5, color:"#555", weight:1, fillColor:"#555", fillOpacity:1, interactive:false}).addTo(labelLayer);
+  }
+  const t = L.tooltip({permanent:true, direction:dir, className:"lbl lbl-" + dir, interactive:true})
+    .setLatLng(p.co || p.lab).setContent("");
+  t.on("click", () => showUnit(p.id)); labels[p.id] = t; labelLayer.addLayer(t);
 }
 function styleUnit(f){
   const p = f.properties, sel = state.unit === p.id;
@@ -246,7 +271,7 @@ $("#minv").addEventListener("change", e => { state.minv = +e.target.value; refre
 $("#towns").addEventListener("change", e => { state.towns = e.target.checked; refresh(); });
 document.querySelectorAll(".src").forEach(cb => cb.addEventListener("change", e => {
   e.target.checked ? state.src.add(e.target.value) : state.src.delete(e.target.value); refresh(); }));
-$("#can").addEventListener("click", () => map.fitBounds([[27.5,-18.3],[29.5,-13.3]]));
+$("#can").addEventListener("click", () => map.fitBounds([[27.3,-18.6],[29.8,-13.2]]));
 $("#pen").addEventListener("click", () => map.fitBounds([[35.2,-9.5],[43.9,4.4]]));
 
 const foot = $("#foot");
