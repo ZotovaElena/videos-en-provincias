@@ -7,7 +7,7 @@ countries and the 61 units coloured like the static map.
 - Click a unit: table of every clip with a place there, sorted by raw view count, with YouTube link,
   marks, status and evidence links (snippet on hover).
 - Town markers: one per municipality / geocoded place, size by number of clips; popup with the list.
-- Filters: minimum views, source type, show probable (styled as unconfirmed, never in the ranking).
+- Filters: minimum views, source type. Only confirmed (clip, unit) pairs are shown.
 """
 from __future__ import annotations
 
@@ -34,7 +34,9 @@ def build_data() -> dict:
     p = config.PROCESSED
     winners = pd.read_csv(p / "winners.csv", dtype={"unit_id": str})
     pairs = pd.read_csv(p / "clips_by_unit.csv", dtype={"unit_id": str})
+    pairs = pairs[pairs["status"] == "confirmed"]                 # unconfirmed pairs are not shown at all
     places = pd.read_csv(p / "clips_by_place.csv", dtype={"unit_id": str})
+    places = places[places["status"] == "confirmed"]
     ev_rows = pd.read_csv(config.INTERIM / "location_evidence.csv", dtype={"unit_id": str})
     units = un.load()
     colors = unit_colors(units)
@@ -121,7 +123,6 @@ button{font:inherit;font-size:12px}
  <label>Mín. reproducciones <select id="minv">
   <option value="0">0</option><option value="1000000">1 M</option><option value="10000000">10 M</option>
   <option value="100000000">100 M</option><option value="1000000000">1000 M</option></select></label>
- <label><input type="checkbox" id="prob"> Mostrar no confirmados</label>
  <label><input type="checkbox" id="towns" checked> Localidades</label>
  <span>Fuentes:
   <label><input type="checkbox" class="src" value="press" checked> prensa</label>
@@ -149,11 +150,10 @@ function a(href, text, title){const u=safe(href);return u?el("a",{href:u,target:
 
 const byUnit = {}; for (const c of DATA.clips) (byUnit[c.u] ||= []).push(c);
 const clipKey = c => c.u + "|" + c.c; const clipIndex = {}; for (const c of DATA.clips) clipIndex[clipKey(c)] = c;
-const state = {mode:"top", minv:0, prob:false, towns:true, src:new Set(["press","wikipedia","wikidata","manual"]), unit:null};
+const state = {mode:"top", minv:0, towns:true, src:new Set(["press","wikipedia","wikidata","manual"]), unit:null};
 
 function passes(c){
-  if (c.st === "probable" && !state.prob) return false;
-  if (c.st !== "confirmed" && c.st !== "probable") return false;
+  if (c.st !== "confirmed") return false;
   if (state.minv > 0 && (c.v == null || c.v < state.minv)) return false;
   if (c.src.length && !c.src.some(s => state.src.has(s))) return false;
   return true;
@@ -241,7 +241,6 @@ function showUnit(id){
 function refresh(){ refreshUnits(); refreshPlaces(); if (state.unit) showUnit(state.unit); }
 document.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", e => { state.mode = e.target.value; refresh(); }));
 $("#minv").addEventListener("change", e => { state.minv = +e.target.value; refresh(); });
-$("#prob").addEventListener("change", e => { state.prob = e.target.checked; refresh(); });
 $("#towns").addEventListener("change", e => { state.towns = e.target.checked; refresh(); });
 document.querySelectorAll(".src").forEach(cb => cb.addEventListener("change", e => {
   e.target.checked ? state.src.add(e.target.value) : state.src.delete(e.target.value); refresh(); }));
