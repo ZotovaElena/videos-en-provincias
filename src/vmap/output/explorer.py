@@ -96,12 +96,13 @@ PAGE = r"""<!doctype html>
 #side{width:440px;max-width:100%;display:flex;flex-direction:column;min-height:0;background:var(--panel);
 border-left:1px solid var(--line);padding:14px 16px 8px}
 #detail{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:4px}
-#side h1,.ctl,footer{flex:none}
+#side h1,.subtitle,.ctl,footer{flex:none}
 th{position:sticky;top:0;background:var(--panel);z-index:1}
 .leaflet-popup-content{max-height:320px;overflow-y:auto}
 @media (max-width:800px){html,body{overflow:auto}#app{flex-direction:column;height:auto}#map{height:55vh;flex:none}
 #side{width:100%;border-left:0;border-top:1px solid var(--line)}#detail{overflow:visible}}
-h1{font-size:17px;margin:0 0 6px} h2{font-size:16px;margin:14px 0 6px}
+h1{font-size:24px;line-height:1.15;margin:0;letter-spacing:-0.01em;text-wrap:balance}
+.subtitle{font-size:15px;color:var(--muted);margin:2px 0 8px;text-wrap:balance} h2{font-size:16px;margin:14px 0 6px}
 .ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;margin:8px 0;padding:8px;background:#f6f6f6;border-radius:6px}
 .ctl label{white-space:nowrap} select{font:inherit}
 table{border-collapse:collapse;width:100%;font-size:13px} td,th{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
@@ -116,7 +117,8 @@ button{font:inherit;font-size:12px}
 .legend{flex:none;font-size:12px;color:var(--muted);margin:0 0 8px;display:flex;flex-wrap:wrap;gap:2px 14px}
 .legend b,.mk{color:#8a2be2;font-weight:700} .mk{cursor:help;margin-left:3px}
 </style></head><body><div id="app"><div id="map"></div><aside id="side">
-<h1>El videoclip más visto rodado en cada provincia e isla</h1>
+<h1>El videoclip más visto</h1>
+<p class="subtitle">rodado en cada provincia e isla</p>
 <div class="ctl">
  <label><input type="radio" name="mode" value="top" checked> Top</label>
  <label><input type="radio" name="mode" value="all"> Todos</label>
