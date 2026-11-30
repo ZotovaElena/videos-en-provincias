@@ -78,3 +78,17 @@ def test_vevo_channels_are_official():
     assert not ids.check(row(title="Bella (Clip officiel)", channel_title="SomeLabelVEVO"), "Gims", "Bella", S)[0]
     assert ids.check(row(title="Gisela - Kenbo", channel_title="Gisela", category_id="22"),
                      "Gisela", "Kenbo", S)[2] == "category_22"
+
+
+def test_remix_and_song_named_like_artist_are_rejected():
+    assert ids.check(row(title="Iñigo Quintero - Si No Estás (IBARA Remix)", channel_title="Iñigo Quintero"),
+                     "Iñigo Quintero", "Si No Estás", S)[2] != ""
+    rulo = row(title="Rulo y la Contrabanda - 32 escaleras (Videoclip Oficial)", channel_title="Rulo y La Contrabanda")
+    assert ids.check(rulo, "Rulo y la Contrabanda", "Rulo", S)[2] == "song_not_in_title"
+
+
+def test_tv_show_and_directo_are_rejected():
+    tv = row(title="Cool With You - NewJeans 뉴진스 [Music Bank] | KBS WORLD TV 240607", channel_title="KBS WORLD TV")
+    assert not ids.check(tv, "NewJeans", "Cool with You", S)[0]
+    live = row(title="CORAL SEGOVIA - NO TE RINDAS (Directo Sala Buho)", channel_title="Coral Segovia")
+    assert not ids.check(live, "Coral Segovia", "No te rindas", S)[0]

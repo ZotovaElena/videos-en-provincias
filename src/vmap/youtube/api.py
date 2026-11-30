@@ -66,6 +66,9 @@ class YouTube:
         self.budget = budget or Budget()
         self.key = config.secret("YOUTUBE_KEY")
 
+    def is_cached(self, endpoint: str, params: dict) -> bool:
+        return self.client.cached(BASE + endpoint, {**params, "key": self.key}) is not None
+
     def call(self, endpoint: str, params: dict, refresh: bool = False):
         """Returns (json, response). Raises QuotaExceeded before spending over budget.
         `refresh=True` ignores the cached copy (fresh statistics for one snapshot date)."""

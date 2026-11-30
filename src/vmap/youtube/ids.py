@@ -90,6 +90,10 @@ def check(row: dict, artist: str, song: str, settings: dict) -> tuple[bool, bool
     artist = clean_artist(artist)
     title = cl.norm_title(row["title"])                  # "ft. Tomatito" removed before matching the song
     s = cl.norm_title(song)
+    if s and any(s in cl.norm_title(a) for a in cl.split_artists(artist)):
+        # song named like the artist ('Rulo' by Rulo y la Contrabanda): look for it outside the artist's name
+        for a in sorted(cl.split_artists(artist), key=len, reverse=True):
+            title = title.replace(cl.norm_title(a), " ")
     if not s or not (s in title or fuzz.partial_ratio(s, title) >= 90):
         return False, False, "song_not_in_title"
     if channel_is_artist(artist, row["channel_title"]):
@@ -99,7 +103,9 @@ def check(row: dict, artist: str, song: str, settings: dict) -> tuple[bool, bool
         return True, _squash(clean_artist(artist)) in _squash(_channel_name(row["channel_title"])), ""
     # a collaborator's own channel: ROSALÍA's channel for "ROSALÍA & Travis Scott - TKN"
     chan = _squash(_channel_name(row["channel_title"]))
-    if cl.artist_match(artist, row["title"]) and len(chan) >= 3 and chan in _squash(row["title"]):
+    # (the channel must be in the credits before " - ", not anywhere: 'Cool With You - NewJeans [Music Bank] | KBS')
+    credits = re.split(r"\s[-–—]\s", row["title"] or "")[0]
+    if cl.artist_match(artist, row["title"]) and len(chan) >= 3 and chan in _squash(credits):
         return True, False, ""
     return False, False, "not_artist_channel"
 
@@ -203,10 +209,11 @@ def run(max_queries: int | None = None, youtube_search: bool = True, refresh: bo
                 log(f"  serper/verify stopped: {e}")
                 stopped = "error"
         # 2. YouTube search.list (own daily budget) when Serper found nothing
-        if not found and youtube_search:
+        sq = {"part": "snippet", "q": f"{artist} {song}", "type": "video", "maxResults": 10, "regionCode": "ES"}
+        # cached searches stay free after the daily search budget is used up
+        if not found and (youtube_search or yt.is_cached("search", sq)):
             try:
-                d, _ = yt.call("search", {"part": "snippet", "q": f"{artist} {song}", "type": "video",
-                                          "maxResults": 10, "regionCode": "ES"})
+                d, _ = yt.call("search", sq)
                 ids = [i["id"]["videoId"] for i in d.get("items", []) if i.get("id", {}).get("videoId")]
                 if ids:
                     best, checked = verify(ids, artist, song)
