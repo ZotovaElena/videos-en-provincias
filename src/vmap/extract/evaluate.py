@@ -14,10 +14,10 @@ import random
 from pathlib import Path
 
 from vmap import config
-from vmap.extract import gazetteer as gz
+from vmap.evidence import Evidence
 from vmap.extract import rules
-from vmap.extract.schema import Evidence
-from vmap.resolve import clips
+from vmap.extract import gazetteer as gz
+from vmap.resolve import names as clips
 
 GOLD = config.ROOT / "tests" / "gold" / "extraction_gold.jsonl"
 TODO = config.ROOT / "tests" / "gold" / "extraction_gold_todo.jsonl"

@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 
 from vmap import config
-from vmap.extract.schema import Evidence, evidence_id
+from vmap.evidence import Evidence, evidence_id
 from vmap.http import Client, retrieved_at
 
 QUERY = """

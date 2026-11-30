@@ -15,6 +15,7 @@ import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from http.cookiejar import DefaultCookiePolicy
 from urllib.parse import urlencode, urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -50,6 +51,12 @@ def retrieved_at(resp: requests.Response) -> str:
     if created.tzinfo is None:
         created = created.replace(tzinfo=timezone.utc)
     return created.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def domain(url: str) -> str:
+    """'https://www.elpais.com/x' → 'elpais.com'."""
+    d = urlsplit(url).netloc.lower()
+    return d[4:] if d.startswith("www.") else d
 
 
 def _redact(params: dict | None) -> dict:
@@ -92,6 +99,8 @@ class Client:
             match_headers=False,
             stale_if_error=False,
         )
+        # no cookies: they make cached pages with "Vary: Cookie" look stale (and nothing here needs a session)
+        self.session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
         contact = config.secret("CONTACT_EMAIL", required=False) or "contact-not-set"
         self.session.headers["User-Agent"] = (
             f"vmap/0.1 (research map of music video filming locations in Spain; {contact})"
@@ -116,13 +125,15 @@ class Client:
         return self._fetch(url, params, headers)
 
     def cached(self, url: str, params: dict | None = None, headers: dict | None = None):
-        """The cached response, or None if this request is not in the cache (no network)."""
-        r = self.session.get(url, params=params, headers=headers, only_if_cached=True,
-                             timeout=self.timeout)
-        if r.status_code != 504 and getattr(r, "from_cache", False):
-            self._log(url, params, r.status_code, from_cache=True)
-            return r
-        return None
+        """The cached response, or None if this request is not in the cache or has expired. Never uses the
+        network: the response is read from the cache store directly (requests-cache's `only_if_cached`
+        still sends the request when a stored page has "Vary: Cookie" and the cookies differ)."""
+        req = self.session.prepare_request(requests.Request("GET", url, params=params, headers=headers))
+        r = self.session.cache.get_response(self.session.cache.create_key(req))
+        if r is None or r.is_expired:
+            return None
+        self._log(url, params, r.status_code, from_cache=True)
+        return r
 
     def post_json(self, url: str, payload: dict, headers: dict | None = None) -> dict:
         """POST a JSON body (e.g. search APIs). Cached by URL + body; headers (auth) are not in the key."""

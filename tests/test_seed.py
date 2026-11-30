@@ -4,10 +4,10 @@ import json
 import pytest
 
 from vmap import config
-from vmap.extract.schema import Evidence
-from vmap.resolve import clips
+from vmap.evidence import Evidence
+from vmap.resolve import names as clips
 from vmap.sources import manual, seed
-from vmap.youtube import api
+from vmap.youtube import api, videos
 
 S = config.settings()["youtube"]
 
@@ -32,22 +32,22 @@ def video(**kw):
     ("Artista - Canción (Karaoke Version)", "title_not_music_video"),
 ])
 def test_youtube_title_filter(title, reason):
-    assert seed.exclusion_reason(video(title=title), S) == reason
+    assert videos.exclusion_reason(video(title=title), S) == reason
 
 
 def test_other_filters():
-    assert seed.exclusion_reason(video(channel_title="Artista - Topic"), S) == "topic_channel"
-    assert seed.exclusion_reason(video(view_count=1000), S) == "below_min_views"
-    assert seed.exclusion_reason(video(duration_s=30), S) == "duration"
-    assert seed.exclusion_reason(video(category_id="22"), S) == "category_22"
-    assert seed.exclusion_reason(video(made_for_kids=True), S) == "made_for_kids"
+    assert videos.exclusion_reason(video(channel_title="Artista - Topic"), S) == "topic_channel"
+    assert videos.exclusion_reason(video(view_count=1000), S) == "below_min_views"
+    assert videos.exclusion_reason(video(duration_s=30), S) == "duration"
+    assert videos.exclusion_reason(video(category_id="22"), S) == "category_22"
+    assert videos.exclusion_reason(video(made_for_kids=True), S) == "made_for_kids"
 
 
 def test_iso_duration():
-    assert seed.iso_duration_s("PT3M45S") == 225
-    assert seed.iso_duration_s("PT1H2M") == 3720
-    assert seed.iso_duration_s("P0D") == 0
-    assert seed.iso_duration_s(None) is None
+    assert videos.iso_duration_s("PT3M45S") == 225
+    assert videos.iso_duration_s("PT1H2M") == 3720
+    assert videos.iso_duration_s("P0D") == 0
+    assert videos.iso_duration_s(None) is None
 
 
 @pytest.mark.parametrize("title,artist,song", [

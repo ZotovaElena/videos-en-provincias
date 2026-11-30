@@ -2,9 +2,9 @@
 
 1. Query plan: templates × municipalities (config/search.yaml `press`), ordered by priority
    (province capitals → towns ≥ min_population → everything else, larger first).
-2. Search through a configurable `SearchProvider` (Serper, Tavily or Brave). Every query is cached; cached
-   queries are free. Real queries spend a daily budget stored on disk; the run stops when it is used up
-   and continues from the same place next time.        → data/interim/press_results.jsonl
+2. Search through a configurable provider (vmap/websearch.py: Serper, Tavily or Brave). Cached queries are
+   free; real ones spend the daily budget; the run stops when it is used up and continues from the same
+   place next time.        → data/interim/press_results.jsonl
 3. Each result page (robots.txt respected, 1 req/s per domain, cached) → main text (trafilatura) →
    paragraphs that mention a music video, cut to `context_chars`.  → evidence/press.jsonl
 Records carry no song/artist/location yet (extractor="none"); the extraction stage fills them.
@@ -12,139 +12,15 @@ Records carry no song/artist/location yet (extractor="none"); the extraction sta
 from __future__ import annotations
 
 import json
-import os
 import re
-from datetime import datetime, timezone
-from typing import Protocol
-from urllib.parse import urlsplit
 
-from vmap import config, places
-from vmap.extract.schema import Evidence, evidence_id
-from vmap.http import Client, HttpError, OfflineError, RobotsDisallowed, retrieved_at
+from vmap import config
+from vmap.evidence import Evidence, evidence_id
+from vmap.http import Client, HttpError, OfflineError, RobotsDisallowed, domain, retrieved_at
+from vmap.territory import places
+from vmap.websearch import DailyBudget, make_provider
 
 RESULTS_JSONL = config.INTERIM / "press_results.jsonl"
-QUOTA_FILE = config.PROCESSED / "press_quota.json"
-
-
-class BudgetExceeded(RuntimeError):
-    pass
-
-
-# ---------------------------------------------------------------- providers
-class SearchProvider(Protocol):
-    name: str
-
-    def is_cached(self, query: str) -> bool: ...
-    def search(self, query: str) -> list[dict]: ...   # [{url, title, snippet}]
-
-
-class TavilyProvider:
-    name = "tavily"
-    URL = "https://api.tavily.com/search"
-
-    def __init__(self, client: Client, key: str, n: int):
-        self.client, self.key, self.n = client, key, min(n, 20)
-
-    def _payload(self, query: str) -> dict:
-        return {"query": query, "max_results": self.n, "search_depth": "basic", "topic": "general",
-                "country": "spain"}
-
-    def is_cached(self, query: str) -> bool:
-        return self.client.is_cached_post(self.URL, self._payload(query))
-
-    def search(self, query: str) -> list[dict]:
-        d = self.client.post_json(self.URL, self._payload(query),
-                                  headers={"Authorization": f"Bearer {self.key}"})
-        return [{"url": r["url"], "title": r.get("title"), "snippet": r.get("content")}
-                for r in d.get("results", [])]
-
-
-class BraveProvider:
-    name = "brave"
-    URL = "https://api.search.brave.com/res/v1/web/search"
-
-    def __init__(self, client: Client, key: str, n: int):
-        self.client, self.key, self.n = client, key, min(n, 20)
-
-    def _params(self, query: str) -> dict:
-        return {"q": query, "count": self.n, "country": "ES", "search_lang": "es"}
-
-    def is_cached(self, query: str) -> bool:
-        return self.client.cached(self.URL, self._params(query)) is not None
-
-    def search(self, query: str) -> list[dict]:
-        d = self.client.get_json(self.URL, self._params(query),
-                                 headers={"X-Subscription-Token": self.key, "Accept": "application/json"})
-        return [{"url": r["url"], "title": r.get("title"), "snippet": r.get("description")}
-                for r in d.get("web", {}).get("results", [])]
-
-
-class SerperProvider:
-    """Google results via serper.dev. Endpoint and body fields as used by its public integrations;
-    confirmed on the first real call (see docs/sources.md)."""
-    name = "serper"
-    URL = "https://google.serper.dev/search"
-
-    def __init__(self, client: Client, key: str, n: int):
-        self.client, self.key, self.n = client, key, min(n, 10)
-
-    def _payload(self, query: str) -> dict:
-        return {"q": query, "gl": "es", "hl": "es", "num": self.n}
-
-    def is_cached(self, query: str) -> bool:
-        return self.client.is_cached_post(self.URL, self._payload(query))
-
-    def search(self, query: str) -> list[dict]:
-        d = self.client.post_json(self.URL, self._payload(query),
-                                  headers={"X-API-KEY": self.key, "Content-Type": "application/json"})
-        return [{"url": r["link"], "title": r.get("title"), "snippet": r.get("snippet"), "date": r.get("date")}
-                for r in d.get("organic", [])]
-
-
-PROVIDERS = {"serper": SerperProvider, "tavily": TavilyProvider, "brave": BraveProvider}
-
-
-def make_provider(client: Client, cfg: dict) -> SearchProvider:
-    name = (os.environ.get("SEARCH_PROVIDER") or cfg.get("provider", "serper")).split("#")[0].strip().lower()
-    if name not in PROVIDERS:
-        raise ValueError(f"Unknown SEARCH_PROVIDER {name!r}; choose one of {sorted(PROVIDERS)}")
-    key = config.secret("SEARCH_API_KEY", required=not client.offline) or ""
-    return PROVIDERS[name](client, key, cfg.get("results_per_query", 20))
-
-
-# ---------------------------------------------------------------- budget
-class DailyBudget:
-    """Real (non-cached) queries per UTC day, plus an optional lifetime cap (e.g. one-time free credit)."""
-
-    def __init__(self, limit: int, total_limit: int | None = None, path=QUOTA_FILE):
-        self.limit, self.total_limit, self.path = limit, total_limit, path
-
-    def _state(self) -> dict:
-        today = datetime.now(timezone.utc).date().isoformat()
-        st = json.loads(self.path.read_text()) if self.path.exists() else {}
-        total = st.get("total", 0)
-        return st if st.get("date") == today else {"date": today, "queries": 0, "total": total}
-
-    def remaining(self) -> int:
-        st = self._state()
-        left = self.limit - st["queries"]
-        if self.total_limit is not None:
-            left = min(left, self.total_limit - st.get("total", 0))
-        return left
-
-    def spend(self) -> None:
-        st = self._state()
-        if self.remaining() <= 0:
-            raise BudgetExceeded(f"press search budget used up: {st['queries']}/{self.limit} today, "
-                                 f"{st.get('total', 0)}/{self.total_limit} in total")
-        st["queries"] += 1
-        st["total"] = st.get("total", 0) + 1
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(st))
-        with open(config.RUN_LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                "kind": "quota", "api": "press", "used_today": st["queries"],
-                                "used_total": st["total"]}) + "\n")
 
 
 # ---------------------------------------------------------------- query plan
@@ -202,13 +78,8 @@ def html_passages(html: str | bytes, n: int) -> tuple[list[str], str | None]:
     return [_window(p, n) for p in pars if len(p) >= 40 and KEYWORD.search(p)], site
 
 
-def _domain(url: str) -> str:
-    d = urlsplit(url).netloc.lower()
-    return d[4:] if d.startswith("www.") else d
-
-
 def skip_url(url: str, skip_domains: list[str]) -> bool:
-    d = _domain(url)
+    d = domain(url)
     return any(d == s or d.endswith("." + s) for s in skip_domains)
 
 
@@ -275,7 +146,7 @@ def run(max_queries: int | None = None, dry_run: bool = False, cached_only: bool
         for par in pars:
             records.append(Evidence(
                 evidence_id=evidence_id(url, par), source_type="press", source_url=url,
-                source_name=site or _domain(url), retrieved_at=retrieved_at(resp), lang=None,
+                source_name=site or domain(url), retrieved_at=retrieved_at(resp), lang=None,
                 evidence_text=par, query=r["query"], page_title=r.get("title"),
             ))
         if i % 50 == 0:

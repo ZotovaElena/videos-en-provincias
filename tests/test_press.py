@@ -2,8 +2,9 @@
 import pandas as pd
 import pytest
 
-from vmap import config, places
+from vmap import config, websearch
 from vmap.sources import press
+from vmap.territory import places
 
 HTML = """<html><head><title>Noticia</title><meta property="og:site_name" content="El Diario Vasco"></head>
 <body><nav>Menú portada deportes</nav><article><h1>La banda graba su videoclip en Getxo</h1>
@@ -60,11 +61,11 @@ def test_plan_order_and_scopes():
 def test_daily_budget_and_lifetime_cap(tmp_path, monkeypatch):
     import json
     monkeypatch.setattr(config, "RUN_LOG", tmp_path / "log.jsonl")
-    b = press.DailyBudget(2, total_limit=3, path=tmp_path / "q.json")
+    b = websearch.DailyBudget(2, total_limit=3, path=tmp_path / "q.json")
     b.spend()
     b.spend()
     assert b.remaining() == 0
-    with pytest.raises(press.BudgetExceeded):
+    with pytest.raises(websearch.BudgetExceeded):
         b.spend()
     st = json.loads((tmp_path / "q.json").read_text())
     (tmp_path / "q.json").write_text(json.dumps({**st, "date": "2000-01-01"}))   # next day
@@ -89,16 +90,16 @@ class FakeClient:
 
 
 def test_tavily_and_brave_parsing():
-    t = press.TavilyProvider(FakeClient({"results": [{"url": "u", "title": "t", "content": "c"}]}), "k", 50)
+    t = websearch.TavilyProvider(FakeClient({"results": [{"url": "u", "title": "t", "content": "c"}]}), "k", 50)
     assert t.search("q") == [{"url": "u", "title": "t", "snippet": "c"}]
     url, payload, headers = t.client.calls[0]
     assert payload["max_results"] == 20 and payload["country"] == "spain"
     assert headers == {"Authorization": "Bearer k"}
-    b = press.BraveProvider(FakeClient({"web": {"results": [{"url": "u", "title": "t", "description": "d"}]}}),
+    b = websearch.BraveProvider(FakeClient({"web": {"results": [{"url": "u", "title": "t", "description": "d"}]}}),
                             "k", 20)
     assert b.search("q") == [{"url": "u", "title": "t", "snippet": "d"}]
     assert b.client.calls[0][1]["country"] == "ES"
-    s = press.SerperProvider(FakeClient({"organic": [{"link": "u", "title": "t", "snippet": "s",
+    s = websearch.SerperProvider(FakeClient({"organic": [{"link": "u", "title": "t", "snippet": "s",
                                                       "position": 1}]}), "k", 20)
     assert s.search("q") == [{"url": "u", "title": "t", "snippet": "s", "date": None}]
     url, payload, headers = s.client.calls[0]

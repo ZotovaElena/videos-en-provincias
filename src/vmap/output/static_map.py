@@ -18,7 +18,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import networkx as nx  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from vmap import config, units as un  # noqa: E402
+from vmap import config  # noqa: E402
+from vmap.territory import units as un  # noqa: E402
 
 PALETTE = ["#f6d7a7", "#cfe6c1", "#c6dbf0", "#f2c5cf", "#e0d4ef", "#f9f1b3"]
 NODATA, SEA, LAND, EDGE = "#d9d9d9", "#dcebf5", "#eee6d3", "#6f6f6f"

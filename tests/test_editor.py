@@ -6,15 +6,18 @@ import urllib.request
 import pandas as pd
 import pytest
 
-from vmap import editor, rank
+from vmap import editor
+from vmap.output import review
 from vmap.sources import manual
+from vmap.youtube import videos
 
 
 def test_youtube_id_parsing():
-    assert manual.youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3") == "dQw4w9WgXcQ"
-    assert manual.youtube_id("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-    assert manual.youtube_id("dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-    assert manual.youtube_id("not a link") is None
+    assert videos.youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3") == "dQw4w9WgXcQ"
+    assert videos.youtube_id("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert videos.youtube_id("https://music.youtube.com/watch?si=x&v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert videos.youtube_id("dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert videos.youtube_id("not a link") is None
 
 
 def test_manual_observation_and_source_rows():
@@ -36,9 +39,10 @@ def test_manual_observation_and_source_rows():
 
 @pytest.fixture
 def tmp_manual(tmp_path, monkeypatch):
-    monkeypatch.setattr(rank, "OVERRIDES", tmp_path / "overrides.csv")
-    monkeypatch.setattr(editor, "VIDEO_LINKS", tmp_path / "video_links.csv")
-    monkeypatch.setattr(editor, "MANUAL_CSV", tmp_path / "manual.csv")
+    for module in (editor, manual):
+        monkeypatch.setattr(module, "OVERRIDES", tmp_path / "overrides.csv")
+        monkeypatch.setattr(module, "VIDEO_LINKS", tmp_path / "video_links.csv")
+        monkeypatch.setattr(module, "MANUAL_CSV", tmp_path / "manual.csv")
     return tmp_path
 
 
@@ -47,11 +51,11 @@ def test_save_override_set_toggle_and_one_force(tmp_manual):
     editor.save_override("28", "a", "reject", "wrong")           # replaces the previous decision
     editor.save_override("28", "b", "force", "")
     editor.save_override("28", "c", "force", "")                 # only one forced winner per unit
-    ov = pd.read_csv(rank.OVERRIDES, dtype=str).fillna("")
+    ov = pd.read_csv(manual.OVERRIDES, dtype=str).fillna("")
     assert ov.to_dict("records") == [{"unit_id": "28", "clip_id": "a", "action": "reject", "note": "wrong"},
                                      {"unit_id": "28", "clip_id": "c", "action": "force", "note": ""}]
     editor.save_override("28", "a", "", "")                      # undo
-    assert len(pd.read_csv(rank.OVERRIDES)) == 1
+    assert len(pd.read_csv(manual.OVERRIDES)) == 1
     with pytest.raises(ValueError):
         editor.save_override("28", "a", "maybe", "")
 
@@ -91,17 +95,17 @@ def test_server_rejects_foreign_host_and_non_json(tmp_manual):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         def post(body, ctype="application/json", host=None):
-            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/override", data=body, method="POST",
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/overrides", data=body, method="POST",
                                          headers={"Content-Type": ctype, **({"Host": host} if host else {})})
             try:
                 return urllib.request.urlopen(req).status
             except urllib.error.HTTPError as e:
                 return e.code
-        ok = json.dumps({"unit_id": "28", "clip_id": "a", "action": "accept", "note": ""}).encode()
+        ok = json.dumps({"changes": [{"unit_id": "28", "clip_id": "a", "action": "accept", "note": ""}]}).encode()
         assert post(ok, ctype="text/plain") == 403                # simple cross-site form posts are refused
         assert post(ok, host="evil.example") == 403               # DNS-rebinding style hosts are refused
         assert post(ok) == 200
-        assert pd.read_csv(rank.OVERRIDES).iloc[0]["action"] == "accept"
+        assert pd.read_csv(manual.OVERRIDES).iloc[0]["action"] == "accept"
     finally:
         httpd.shutdown()
 
@@ -109,23 +113,21 @@ def test_server_rejects_foreign_host_and_non_json(tmp_manual):
 def test_batch_save(tmp_manual):
     n = editor.save_overrides([{"unit_id": "28", "clip_id": "a", "action": "reject", "note": "x"},
                                {"unit_id": "45", "clip_id": "b", "action": "accept", "note": ""}])
-    assert n == 2 and len(pd.read_csv(rank.OVERRIDES)) == 2
+    assert n == 2 and len(pd.read_csv(manual.OVERRIDES)) == 2
 
 
-def test_video_links(tmp_manual, monkeypatch):
-    from vmap.youtube import ids
+def test_video_links(tmp_manual):
     editor.save_overrides([{"kind": "video", "clip_id": "c1", "youtube_id": "https://youtu.be/dQw4w9WgXcQ"},
                            {"kind": "video", "clip_id": "c2", "youtube_id": "AAAAAAAAAAA"}])
     editor.save_video_link("c2", "")                              # removed again
-    monkeypatch.setattr(ids, "VIDEO_LINKS", editor.VIDEO_LINKS)
-    assert ids.video_links() == {"c1": "dQw4w9WgXcQ"}
+    assert manual.video_links() == {"c1": "dQw4w9WgXcQ"}
     with pytest.raises(ValueError):
         editor.save_video_link("c3", "https://vimeo.com/123")
 
 
 def test_snippet_centred_on_place():
     text = "x " * 300 + "grabado en Frigiliana y el Desierto de Tabernas." + " y" * 300
-    s = editor.snippet_around(text, ["Desierto de Tabernas"], 40)
+    s = review.snippet_around(text, ["Desierto de Tabernas"], 40)
     assert s["hit"] == "Desierto de Tabernas" and s["pre"].startswith("…") and s["post"].endswith("…")
     assert "Frigiliana" in s["pre"]
 

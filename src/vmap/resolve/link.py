@@ -18,8 +18,8 @@ from collections import defaultdict
 import pandas as pd
 from rapidfuzz import fuzz
 
-from vmap.extract.schema import Evidence
-from vmap.resolve import clips as cl
+from vmap.evidence import Evidence
+from vmap.resolve import names as cl
 
 TITLE_MIN = 90
 STRONG = {"youtube_id", "article_url", "artist_title", "manual"}

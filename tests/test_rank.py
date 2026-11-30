@@ -2,13 +2,13 @@
 import pandas as pd
 import pytest
 
-from vmap import rank
+from vmap.output import rank
+from vmap.sources import manual
 
 
-def loc(clip, unit, status="confirmed", partial=False, shared=False, domains=2, ref=True):
+def loc(clip, unit, status="confirmed", partial=False, shared=False):
     return {"clip_id": clip, "unit_id": unit, "artist": f"A{clip}", "song_title": f"S{clip}", "status": status,
-            "partial": partial, "shared_area": shared, "n_independent_domains": domains,
-            "has_reference_press": ref, "n_sources": domains, "domains": "x.es", "location_mention": "X"}
+            "partial": partial, "shared_area": shared, "n_sources": 1, "domains": "x.es", "location_mention": "X"}
 
 
 def vid(clip, views):
@@ -21,14 +21,12 @@ def test_marks():
     assert rank.marks(loc("1", "28")) == ""
     assert rank.marks(loc("1", "28", partial=True)) == "†"
     assert rank.marks(loc("1", "28", shared=True)) == "†"
-    assert rank.marks(loc("1", "28", domains=1, ref=False)) == ""      # no weak-source mark any more
-    assert rank.marks(loc("1", "28", partial=True, domains=1)) == "†"
 
 
 def test_winner_is_max_views_among_confirmed_with_video():
     locs = pd.DataFrame([loc("a", "28"), loc("b", "28"), loc("c", "28", status="probable"), loc("d", "28")])
     videos = pd.DataFrame([vid("a", 100), vid("b", 900), vid("c", 10_000)])          # d: no video
-    locs, _ = rank.apply_overrides(locs, pd.DataFrame(columns=rank.OVERRIDE_COLUMNS))
+    locs, _ = rank.apply_overrides(locs, pd.DataFrame(columns=manual.OVERRIDE_COLUMNS))
     w, cands, pairs = rank.rank(locs, videos, {"28": "Madrid", "05": "Ávila"})
     w = w.set_index("unit_id")
     assert w.at["28", "clip_id"] == "b" and w.at["28", "youtube_url"].endswith("idb")
@@ -56,7 +54,7 @@ def test_bad_override_action(tmp_path):
     p = tmp_path / "o.csv"
     p.write_text("unit_id,clip_id,action,note\n28,a,maybe,\n")
     with pytest.raises(ValueError):
-        rank.load_overrides(p)
+        manual.load_overrides(p)
 
 
 def test_display_names():
@@ -73,7 +71,7 @@ def test_neighbours_never_share_a_colour():
     import geopandas as gpd
     from shapely.geometry import box
 
-    from vmap.plot_map import unit_colors
+    from vmap.output.static_map import unit_colors
 
     # 3x3 grid of touching squares (diagonals touch too) + one isolated island
     k = 100_000                                                         # 100 km cells (metric CRS)
@@ -91,7 +89,7 @@ def test_neighbours_never_share_a_colour():
 def test_label_text_and_point():
     from shapely.geometry import MultiPolygon, box
 
-    from vmap.plot_map import label_point, label_text
+    from vmap.output.static_map import label_point, label_text
 
     w = {"has_data": True, "artist_display": "Shakira", "song_display": "Chantaje", "mark": "†"}
     assert label_text(w) == "Shakira – Chantaje †"
@@ -102,9 +100,9 @@ def test_label_text_and_point():
 
 
 def test_accept_and_manual_evidence_count_as_reviewed():
-    locs = pd.DataFrame([{**loc("a", "28", domains=1), "evidence_ids": "e1"},
-                         {**loc("b", "28", domains=1), "evidence_ids": "e2 m1"},
-                         {**loc("c", "28", domains=1), "evidence_ids": "e3"}])
+    locs = pd.DataFrame([{**loc("a", "28"), "evidence_ids": "e1"},
+                         {**loc("b", "28"), "evidence_ids": "e2 m1"},
+                         {**loc("c", "28"), "evidence_ids": "e3"}])
     locs = rank.mark_manual_evidence(locs, {"m1"})
     ov = pd.DataFrame([{"unit_id": "28", "clip_id": "a", "action": "accept", "note": ""}])
     out, _ = rank.apply_overrides(locs, ov)

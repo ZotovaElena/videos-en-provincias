@@ -20,9 +20,9 @@ class FakeAdapter(HTTPAdapter):
     def send(self, request, **kwargs):
         self.calls.append(request.url)
         path = request.path_url.split("?")[0]
-        status, body = self.routes.get(path, (404, "not found"))
+        status, body, *extra = self.routes.get(path, (404, "not found"))
         raw = HTTPResponse(body=io.BytesIO(body.encode()), status=status, preload_content=False,
-                           headers={"Content-Type": "text/plain"}, reason="X")
+                           headers={"Content-Type": "text/plain", **(extra[0] if extra else {})}, reason="X")
         return self.build_response(request, raw)
 
 
@@ -77,3 +77,14 @@ def test_http_error_not_cached(client):
     with pytest.raises(http.HttpError):
         client.get("https://ex.org/boom")
     assert len(client.adapter.calls) == 2  # 403 is not retried and not cached
+
+
+def test_cached_never_uses_the_network_even_with_vary_cookie(client):
+    client.adapter.routes["/page"] = (200, "hola", {"Vary": "Cookie", "Set-Cookie": "sid=1; Path=/"})
+    client.get("https://ex.org/page")
+    assert len(client.session.cookies) == 0                       # cookies from responses are not kept
+    client.session.cookies.set("sid", "other")                     # a cookie mismatch used to trigger a request
+    n = len(client.adapter.calls)
+    r = client.cached("https://ex.org/page")
+    assert r is not None and r.text == "hola" and len(client.adapter.calls) == n
+    assert client.cached("https://ex.org/never") is None and len(client.adapter.calls) == n

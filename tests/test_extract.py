@@ -2,8 +2,8 @@
 import pandas as pd
 import pytest
 
+from vmap.evidence import Evidence
 from vmap.extract import evaluate, gazetteer, rules
-from vmap.extract.schema import Evidence
 
 PLACES = pd.DataFrame([
     {"ine": "48044", "province": "48", "population": 79000, "name": "Getxo", "variants": "Getxo"},

@@ -1,6 +1,7 @@
 """Phase 6: YouTube video for every clip with a place (confirmed or probable), plus fresh statistics.
 
 ID sources, in order:
+  manual   the person gave the video (editor «Vídeo» field, or the YouTube link of a hand-added row)
   seed     the clip is already linked to official-channel videos from the top-down stage (Phase 5)
   serper   Google results for "{artist} {song} site:youtube.com" (Serper, shares the press search budget):
            every YouTube link found is a candidate
@@ -26,31 +27,16 @@ from rapidfuzz import fuzz
 
 from vmap import config
 from vmap.http import Client, HttpError
-from vmap.resolve import clips as cl
-from vmap.sources import press, seed
+from vmap.resolve import names as cl
+from vmap.sources import manual
+from vmap.websearch import DailyBudget, make_provider
 from vmap.youtube.api import QuotaExceeded, YouTube
+from vmap.youtube.videos import exclusion_reason, ids_from_urls, video_stats, watch_url
 
 VIDEOS_CSV = config.INTERIM / "youtube_videos.csv"
 NOT_FOUND_CSV = config.INTERIM / "youtube_not_found.csv"
 CANDIDATES_JSONL = config.INTERIM / "youtube_candidates.jsonl"
-YT_ID = re.compile(r"(?:youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|embed/|v/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})")
 CHANNEL_NOISE = re.compile(r"(?i)\s*(vevo|official|oficial|music|tv|channel|canal)\s*$")
-
-
-def watch_url(youtube_id: str) -> str:
-    return f"https://www.youtube.com/watch?v={youtube_id}"
-
-
-def ids_from_urls(urls: list[str]) -> list[str]:
-    """YouTube video IDs in result links, in rank order (Shorts and channel pages ignored)."""
-    out = []
-    for u in urls:
-        if "/shorts/" in u:
-            continue
-        m = YT_ID.search(u)
-        if m and m.group(1) not in out:
-            out.append(m.group(1))
-    return out
 
 
 def _channel_name(title: str) -> str:
@@ -84,7 +70,7 @@ def is_vevo(channel_title: str) -> bool:
 def check(row: dict, artist: str, song: str, settings: dict) -> tuple[bool, bool, str]:
     """(acceptable, channel_matches_artist, reason) for one candidate video."""
     vevo = is_vevo(row["channel_title"])
-    reason = seed.exclusion_reason(row, {**settings, "min_views": 0})
+    reason = exclusion_reason(row, {**settings, "min_views": 0})
     if reason and not (vevo and reason.startswith("category_")):   # VEVO videos are sometimes filed as People & Blogs
         return False, False, reason
     artist = clean_artist(artist)
@@ -140,34 +126,23 @@ def clips_to_resolve() -> pd.DataFrame:
     return out.sort_values(["priority", "clip_id"]).reset_index(drop=True)
 
 
-VIDEO_LINKS = config.MANUAL / "video_links.csv"
-
-
-def video_links() -> dict[str, str]:
-    """Hand-given videos (editor: «Vídeo» field): clip_id → YouTube ID. They win over automatic matches."""
-    if not VIDEO_LINKS.exists() or VIDEO_LINKS.stat().st_size == 0:
-        return {}
-    df = pd.read_csv(VIDEO_LINKS, dtype=str).fillna("")
-    return {c: y for c, y in zip(df["clip_id"], df["youtube_id"]) if c and y}
-
-
 def run(max_queries: int | None = None, youtube_search: bool = True, refresh: bool = True, log=print) -> dict:
     settings = config.settings()["youtube"]
     pcfg = config.search()["press"]
     client = Client(stage="youtube_ids")
     yt = YouTube(client=client)
-    serper = press.make_provider(client, pcfg)
-    budget = press.DailyBudget(min(max_queries if max_queries is not None else pcfg["max_queries_per_day"],
+    serper = make_provider(client, pcfg)
+    budget = DailyBudget(min(max_queries if max_queries is not None else pcfg["max_queries_per_day"],
                                    pcfg["max_queries_per_day"]), pcfg.get("max_queries_total"))
     todo = clips_to_resolve()
-    links = video_links()
+    links = manual.video_links()
     chosen: dict[str, dict] = {}
     not_found, audit, stats = [], [], {"manual": 0, "seed": 0, "serper": 0, "search": 0, "not_found": 0,
                                          "skipped": 0}
     stopped = None
 
     def verify(ids: list[str], artist: str, song: str):
-        return choose(seed.video_stats(yt, ids, log=log), artist, song, settings)
+        return choose(video_stats(yt, ids, log=log), artist, song, settings)
 
     for c in todo.itertuples(index=False):
         artist, song = c.artist, c.song_title
@@ -241,7 +216,7 @@ def run(max_queries: int | None = None, youtube_search: bool = True, refresh: bo
 
     # 3. one refresh of all chosen videos → one snapshot date
     ids = sorted({v["youtube_id"] for v in chosen.values()})
-    fresh = {r["youtube_id"]: r for r in seed.video_stats(yt, ids, log=log, refresh=refresh)}
+    fresh = {r["youtube_id"]: r for r in video_stats(yt, ids, log=log, refresh=refresh)}
     rows = []
     meta = todo.set_index("clip_id")
     for clip_id, v in chosen.items():
@@ -252,7 +227,7 @@ def run(max_queries: int | None = None, youtube_search: bool = True, refresh: bo
                               "searched": True, "note": "video unavailable"})
             continue
         # seed links were filtered with an older rule set: check them again (hand-given videos are kept)
-        reason = seed.exclusion_reason(r, {**settings, "min_views": 0}) if v["id_method"] == "seed" else ""
+        reason = exclusion_reason(r, {**settings, "min_views": 0}) if v["id_method"] == "seed" else ""
         if reason:
             not_found.append({"clip_id": clip_id, "artist": meta.at[clip_id, "artist"],
                               "song_title": meta.at[clip_id, "song_title"], "priority": meta.at[clip_id, "priority"],

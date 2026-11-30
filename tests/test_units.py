@@ -4,7 +4,7 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import MultiPolygon, box
 
-from vmap import units as un
+from vmap.territory import units as un
 
 # --------------------------------------------------------------- synthetic (offline, no data files)
 

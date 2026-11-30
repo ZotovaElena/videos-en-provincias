@@ -5,8 +5,8 @@ Tabs:
                   → data/manual/overrides.csv (saved on every click)
   Añadir          form for a music video the person knows → data/manual/manual_evidence.csv
                   (quoted from a source, or the person's own observation of the video)
-  Reconstruir     runs the pipeline again (manual → extract → resolve → youtube (no new searches)
-                  → rank → review → explore [→ plot]) and shows the log
+  Reconstruir     runs `vmap rebuild` (manual → extract → resolve → youtube without new searches → rank
+                  → review → explore [→ plot]) and shows its output
 Only requests whose Host is this server and whose body is JSON are accepted (no cross-site writes).
 """
 from __future__ import annotations
@@ -19,50 +19,39 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pandas as pd
 
-from vmap import config, rank
+from vmap import config
+from vmap.output.review import snippet_around
 from vmap.sources import manual
-from vmap.sources.seed import MANUAL_COLUMNS, MANUAL_CSV
+from vmap.sources.manual import (MANUAL_COLUMNS, MANUAL_CSV, OVERRIDE_COLUMNS, OVERRIDES, VIDEO_COLUMNS,
+                                 VIDEO_LINKS, read_csv)
+from vmap.youtube.videos import youtube_id
 
 LOCK = threading.Lock()
-VIDEO_LINKS = config.MANUAL / "video_links.csv"
-VIDEO_COLUMNS = ["clip_id", "youtube_id", "note"]
-REBUILD_STEPS = [["manual"], ["extract"], ["resolve"], ["youtube", "--max-queries", "0", "--no-search"],
-                 ["rank"], ["review"], ["explore"]]
-
-
-def _csv(path, columns) -> pd.DataFrame:
-    if not path.exists() or path.stat().st_size == 0:
-        return pd.DataFrame(columns=columns)
-    df = pd.read_csv(path, dtype=str).fillna("")
-    for c in columns:
-        if c not in df:
-            df[c] = ""
-    return df[columns]
 
 
 def save_override(unit_id: str, clip_id: str, action: str, note: str) -> None:
     """Set (or with action '' remove) the decision for one (unit, clip) pair."""
     with LOCK:
-        ov = _csv(rank.OVERRIDES, rank.OVERRIDE_COLUMNS)
+        ov = read_csv(OVERRIDES, OVERRIDE_COLUMNS)
         ov = ov[~((ov["unit_id"] == unit_id) & (ov["clip_id"] == clip_id))]
         if action == "force":                    # one forced winner per unit
             ov = ov[~((ov["unit_id"] == unit_id) & (ov["action"] == "force"))]
         if action:
-            if action not in ("accept", "reject", "force"):
+            if action not in manual.ACTIONS:
                 raise ValueError(f"unknown action {action!r}")
             ov = pd.concat([ov, pd.DataFrame([{"unit_id": unit_id, "clip_id": clip_id, "action": action,
                                                "note": note}])], ignore_index=True)
-        rank.OVERRIDES.parent.mkdir(parents=True, exist_ok=True)
-        ov.to_csv(rank.OVERRIDES, index=False)
+        OVERRIDES.parent.mkdir(parents=True, exist_ok=True)
+        ov.to_csv(OVERRIDES, index=False)
 
 
 def save_video_link(clip_id: str, link: str, note: str = "") -> None:
     """Hand-given YouTube video for a clip ('' removes it). Wins over automatic matches in Phase 6."""
-    yid = manual.youtube_id(link) if link else ""
+    yid = youtube_id(link) if link else ""
     if link and not yid:
         raise ValueError(f"not a YouTube link or 11-character ID: {link!r}")
     with LOCK:
-        df = _csv(VIDEO_LINKS, VIDEO_COLUMNS)
+        df = read_csv(VIDEO_LINKS, VIDEO_COLUMNS)
         df = df[df["clip_id"] != clip_id]
         if yid:
             df = pd.concat([df, pd.DataFrame([{"clip_id": clip_id, "youtube_id": yid, "note": note}])],
@@ -88,7 +77,7 @@ def add_manual(row: dict) -> str | None:
     if err:
         return err
     with LOCK:
-        df = _csv(MANUAL_CSV, MANUAL_COLUMNS)
+        df = read_csv(MANUAL_CSV, MANUAL_COLUMNS)
         df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
         MANUAL_CSV.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(MANUAL_CSV, index=False)
@@ -97,34 +86,16 @@ def add_manual(row: dict) -> str | None:
 
 def delete_manual(index: int) -> None:
     with LOCK:
-        df = _csv(MANUAL_CSV, MANUAL_COLUMNS)
+        df = read_csv(MANUAL_CSV, MANUAL_COLUMNS)
         if 0 <= index < len(df):
             df.drop(index=index).to_csv(MANUAL_CSV, index=False)
 
 
 def rebuild(plot: bool) -> str:
-    log = []
-    steps = REBUILD_STEPS + ([["plot"]] if plot else [])
-    for step in steps:
-        cmd = [sys.executable, "-m", "vmap.cli", *step]
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=config.ROOT)
-        log.append(f"$ vmap {' '.join(step)}\n{r.stdout[-3000:]}{r.stderr[-2000:] if r.returncode else ''}")
-        if r.returncode:
-            log.append(f"STOPPED: step failed (exit {r.returncode})")
-            break
-    return "\n".join(log)
-
-
-def snippet_around(text: str, mentions: list[str], width: int = 220) -> dict:
-    """The part of the passage around the first place mention: {pre, hit, post} (hit = the mention)."""
-    text = str(text or "")
-    for m in mentions:
-        i = text.find(m) if m else -1
-        if i >= 0:
-            a, b = max(0, i - width), min(len(text), i + len(m) + width)
-            return {"pre": ("…" if a else "") + text[a:i], "hit": m,
-                    "post": text[i + len(m):b] + ("…" if b < len(text) else "")}
-    return {"pre": text[:2 * width] + ("…" if len(text) > 2 * width else ""), "hit": "", "post": ""}
+    """`vmap rebuild` in a subprocess (fresh imports, same steps as the command line); returns its output."""
+    cmd = [sys.executable, "-m", "vmap.cli", "rebuild"] + ([] if plot else ["--no-plot"])
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=config.ROOT)
+    return r.stdout[-6000:] + (r.stderr[-2000:] if r.returncode else "")
 
 
 def page_data() -> dict:
@@ -135,7 +106,7 @@ def page_data() -> dict:
     ev = ev.set_index("evidence_id")
     # rejected pairs are not in clips_by_unit: add them back so a rejection can be undone
     locs = pd.read_csv(config.INTERIM / "clip_locations.csv", dtype={"unit_id": str})
-    ov = _csv(rank.OVERRIDES, rank.OVERRIDE_COLUMNS)
+    ov = read_csv(OVERRIDES, OVERRIDE_COLUMNS)
     rejected = locs.merge(ov[ov["action"] == "reject"][["unit_id", "clip_id"]], on=["unit_id", "clip_id"])
     rows = []
     for r in pd.concat([pairs, rejected.assign(status="rejected")], ignore_index=True).itertuples(index=False):
@@ -154,9 +125,9 @@ def page_data() -> dict:
     munis = pd.read_csv(config.INTERIM / "municipalities.csv", dtype=str)
     return {"units": [{"id": w.unit_id, "name": w.unit_name, "win": w.clip_id if w.has_data else None}
                       for w in winners.itertuples(index=False)],
-            "rows": rows, "overrides": _csv(rank.OVERRIDES, rank.OVERRIDE_COLUMNS).to_dict("records"),
-            "manual": _csv(MANUAL_CSV, MANUAL_COLUMNS).to_dict("records"),
-            "videos": _csv(VIDEO_LINKS, VIDEO_COLUMNS).to_dict("records"),
+            "rows": rows, "overrides": read_csv(OVERRIDES, OVERRIDE_COLUMNS).to_dict("records"),
+            "manual": read_csv(MANUAL_CSV, MANUAL_COLUMNS).to_dict("records"),
+            "videos": read_csv(VIDEO_LINKS, VIDEO_COLUMNS).to_dict("records"),
             "places": sorted(set(munis["name"]))}
 
 
@@ -354,9 +325,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, b"forbidden", "text/plain")
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         try:
-            if self.path == "/api/override":
-                save_override(body["unit_id"], body["clip_id"], body.get("action", ""), body.get("note", ""))
-                return self._json({"ok": True})
             if self.path == "/api/overrides":
                 return self._json({"ok": True, "saved": save_overrides(body.get("changes", []))})
             if self.path == "/api/manual":

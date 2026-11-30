@@ -2,9 +2,10 @@
 import pandas as pd
 import pytest
 
-from vmap.extract.schema import Evidence
-from vmap.resolve import geo as geomod
+from vmap.evidence import Evidence
+from vmap.http import domain
 from vmap.resolve import link, pipeline
+from vmap.resolve import geo as geomod
 
 TOP = pd.DataFrame([
     {"youtube_id": "A1", "artist": "Shakira", "song_title_guess": "Chantaje", "view_count": 3_000_000_000,
@@ -132,12 +133,11 @@ def test_status_and_aggregation(linker):
     no = good.model_copy(update={"evidence_id": "h", "places": [{**good.places[0], "ambiguous": ["not_actual"]}]})
     assert pipeline.record_rows(no, ids, m, linker.clip_for(no, ids), g, set())[0]["status"] == "rejected"
 
-    agg = pipeline.aggregate(pd.DataFrame(rows + rows2), ["elcorreo.com"]).iloc[0]
+    agg = pipeline.aggregate(pd.DataFrame(rows + rows2)).iloc[0]
     assert agg["status"] == "confirmed" and agg["n_sources"] == 1      # only confirmed rows are counted
-    assert agg["has_reference_press"] and agg["ine_municipality"] == "48044"
+    assert agg["ine_municipality"] == "48044"
 
 
-def test_reference_domains():
-    assert pipeline.is_reference("m.elpais.com", ["elpais.com"])
-    assert not pipeline.is_reference("noelpais.com", ["elpais.com"])
-    assert pipeline.domain("https://www.heraldo.es/x") == "heraldo.es"
+def test_domain():
+    assert domain("https://www.heraldo.es/x") == "heraldo.es"
+    assert domain("https://m.elpais.com/a") == "m.elpais.com"

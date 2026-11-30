@@ -57,9 +57,19 @@ def link(url, text) -> str:
     return f'<a href="{esc(url)}" target="_blank" rel="noopener">{esc(text)}</a>' if isinstance(url, str) else esc(text)
 
 
-def _evidence_html(ids: str, ev_by_id: pd.DataFrame, mentions: str = "", limit: int = 4) -> str:
-    from vmap.editor import snippet_around
+def snippet_around(text: str, mentions: list[str], width: int = 220) -> dict:
+    """The part of the passage around the first place mention: {pre, hit, post} (hit = the mention)."""
+    text = str(text or "")
+    for m in mentions:
+        i = text.find(m) if m else -1
+        if i >= 0:
+            a, b = max(0, i - width), min(len(text), i + len(m) + width)
+            return {"pre": ("…" if a else "") + text[a:i], "hit": m,
+                    "post": text[i + len(m):b] + ("…" if b < len(text) else "")}
+    return {"pre": text[:2 * width] + ("…" if len(text) > 2 * width else ""), "hit": "", "post": ""}
 
+
+def _evidence_html(ids: str, ev_by_id: pd.DataFrame, mentions: str = "", limit: int = 4) -> str:
     out = []
     names = [m.strip() for m in str(mentions or "").split(";") if m.strip()]
     for eid in str(ids).split()[:limit]:

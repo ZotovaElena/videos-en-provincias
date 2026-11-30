@@ -1,6 +1,5 @@
-"""Offline tests for the Wikidata and Wikipedia sources and the evidence schema."""
-from vmap import config
-from vmap.extract import schema
+"""Offline tests for the Wikidata and Wikipedia sources and the evidence evidence."""
+from vmap import config, evidence
 from vmap.sources import wikidata as wd
 from vmap.sources import wikipedia as wp
 
@@ -91,11 +90,11 @@ def test_wikidata_rows_grouped_per_item_and_location():
     assert next(r for r in recs if r.wikidata_qid == "Q2").partial is False
 
 
-def test_schema_write_load_dedupes(tmp_path, monkeypatch):
-    monkeypatch.setattr(schema, "EVIDENCE_DIR", tmp_path)
-    e = schema.Evidence(evidence_id="x", source_type="wikidata", source_url="u", source_name="n",
+def test_evidence_write_load_dedupes(tmp_path, monkeypatch):
+    monkeypatch.setattr(evidence, "EVIDENCE_DIR", tmp_path)
+    e = evidence.Evidence(evidence_id="x", source_type="wikidata", source_url="u", source_name="n",
                         retrieved_at="t", evidence_text="text", coords=[(1.0, 2.0)])
-    schema.write("wikidata", [e, e])
-    loaded = schema.load("wikidata")
+    evidence.write("wikidata", [e, e])
+    loaded = evidence.load("wikidata")
     assert len(loaded) == 1 and loaded[0].coords == [(1.0, 2.0)]
-    assert len(schema.load_all()) == 1
+    assert len(evidence.load_all()) == 1

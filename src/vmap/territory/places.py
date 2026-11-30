@@ -10,14 +10,11 @@ from __future__ import annotations
 import pandas as pd
 import yaml
 
-from vmap import config, wd
+from vmap import config
+from vmap import wikidata_api as wd
 from vmap.http import Client
+from vmap.territory.units import IGN, MUNI_SHP
 
-IGN = config.RAW / "lineas_limite"
-MUNI_SHP = [
-    IGN / "SHP_ETRS89/recintos_municipales_inspire_peninbal_etrs89/recintos_municipales_inspire_peninbal_etrs89.shp",
-    IGN / "SHP_WGS84/recintos_municipales_inspire_canarias_wgs84/recintos_municipales_inspire_canarias_wgs84.shp",
-]
 PLACES_CSV = config.INTERIM / "places.csv"
 
 POP_QUERY = """

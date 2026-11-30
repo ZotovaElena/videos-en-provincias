@@ -16,13 +16,15 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 import yaml
+from rapidfuzz import fuzz
 
-from vmap import config, wd
-from vmap.extract import schema
-from vmap.http import Client, HttpError, retrieved_at
-from vmap.resolve.clips import artist_match, norm, norm_title, song_from_youtube_title
+from vmap import config, evidence
+from vmap import wikidata_api as wd
+from vmap.http import Client, HttpError
+from vmap.resolve.names import artist_match, norm, norm_title, song_from_youtube_title
 from vmap.sources import wikipedia as wp
-from vmap.youtube.api import QuotaExceeded, YouTube
+from vmap.youtube.api import BASE, QuotaExceeded, YouTube
+from vmap.youtube.videos import exclusion_reason, video_stats, watch_url
 
 SEED_FILE = config.CONFIG / "seed_artists.yaml"
 CHANNELS_CSV = config.INTERIM / "seed_channels.csv"
@@ -30,22 +32,10 @@ VIDEOS_CSV = config.INTERIM / "channel_videos.csv"
 TOP_CSV = config.INTERIM / "top_videos.csv"
 CHANNEL_STATUS_CSV = config.INTERIM / "seed_channel_status.csv"
 RESEARCH_CSV = config.PROCESSED / "needs_location_research.csv"
-MANUAL_CSV = config.MANUAL / "manual_evidence.csv"
-MANUAL_COLUMNS = ["song_title", "artist", "youtube_id", "location", "source_url", "snippet",
-                  "partial", "retrieved_at", "note"]
 
 FILMING_RE = re.compile(
     r"(?i)\b(rodad[oa]s?|rod[óo]|rodaje|filmad[oa]s?|film[óo]|filmed|filming|shot (?:in|at|on)|"
     r"grabad[oa]s? en|se grab[óo] en|locations?\b|localizaci[óo]n)")
-_DURATION = re.compile(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
-
-
-def iso_duration_s(d: str | None) -> int | None:
-    m = _DURATION.fullmatch(d or "")
-    if not m or not d:
-        return None
-    days, h, mi, s = (int(x or 0) for x in m.groups())
-    return days * 86400 + h * 3600 + mi * 60 + s
 
 
 # ---------------------------------------------------------------- 1. artists → channels
@@ -168,8 +158,6 @@ def resolve_artists(client: Client) -> tuple[list[Artist], list[str]]:
 
 def search_channel(yt: YouTube, name: str) -> str | None:
     """YouTube channel search (search bucket, 1 call): best non-Topic channel whose title matches the name."""
-    from rapidfuzz import fuzz
-
     d, _ = yt.call("search", {"part": "snippet", "q": name, "type": "channel", "maxResults": 5})
     best, best_score = None, 0
     for it in d.get("items", []):
@@ -245,7 +233,6 @@ def expansion_min_subs() -> int:
 
 
 def _uploads_first_page(yt: YouTube, c: dict) -> tuple[str, dict]:
-    from vmap.youtube.api import BASE
     return BASE + "playlistItems", {"part": "contentDetails", "playlistId": c["uploads"],
                                     "maxResults": 50, "key": yt.key}
 
@@ -277,62 +264,15 @@ def plan_channels(chans: dict, channel_artist: dict, s: dict, min_subs: int, cac
     return out
 
 
-def video_stats(yt: YouTube, video_ids: list[str], log=print, refresh: bool = False) -> list[dict]:
-    rows = []
-    ids = list(dict.fromkeys(video_ids))
-    for i in range(0, len(ids), 50):
-        try:
-            d, r = yt.call("videos", {"part": "snippet,statistics,contentDetails,status",
-                                      "id": ",".join(ids[i:i + 50]), "maxResults": 50}, refresh=refresh)
-        except QuotaExceeded as e:
-            log(f"  STOPPED fetching views at {i}/{len(ids)} videos: {e}")
-            break
-        snap = retrieved_at(r)
-        for v in d.get("items", []):
-            sn, st = v["snippet"], v.get("statistics", {})
-            rows.append({
-                "youtube_id": v["id"], "title": sn["title"], "channel_id": sn["channelId"],
-                "channel_title": sn["channelTitle"], "published_at": sn.get("publishedAt"),
-                "category_id": sn.get("categoryId"),
-                "duration_s": iso_duration_s(v.get("contentDetails", {}).get("duration")),
-                "view_count": int(st["viewCount"]) if "viewCount" in st else None,
-                "made_for_kids": bool(v.get("status", {}).get("madeForKids", False)),
-                "views_snapshot_date": snap,
-            })
-    return rows
-
-
-def exclusion_reason(row: dict, s: dict) -> str:
-    title = row["title"] or ""
-    if (row["channel_title"] or "").endswith(" - Topic"):
-        return "topic_channel"
-    if row["view_count"] is None:
-        return "no_view_count"
-    if row.get("made_for_kids"):
-        return "made_for_kids"
-    if row["view_count"] < s["min_views"]:
-        return "below_min_views"
-    if str(row["category_id"]) not in set(map(str, s["allowed_categories"])):
-        return f"category_{row['category_id']}"
-    lo, hi = s["duration_s"]
-    if row["duration_s"] is None or not lo <= row["duration_s"] <= hi:
-        return "duration"
-    if re.search(s["exclude_title_regex"], title):
-        return "title_not_music_video"
-    if re.search(s["exclude_live_regex"], title):
-        return "title_live"
-    return ""
-
-
 # ---------------------------------------------------------------- 4. evidence lookup
-def _ev_song(ev: schema.Evidence) -> str | None:
+def _ev_song(ev: evidence.Evidence) -> str | None:
     return ev.song_title or (wp.clean_title(ev.page_title) if ev.page_kind == "song" else None)
 
 
 class EvidenceIndex:
     """Find evidence for a video by YouTube ID, or by normalised song title + matching artist."""
 
-    def __init__(self, evidence: list[schema.Evidence]):
+    def __init__(self, evidence: list[evidence.Evidence]):
         self.by_yt: dict[str, list] = {}
         self.by_title: dict[str, list] = {}
         for e in evidence:
@@ -341,7 +281,7 @@ class EvidenceIndex:
             if (song := _ev_song(e)):
                 self.by_title.setdefault(norm_title(song), []).append(e)
 
-    def find(self, video: dict) -> list[schema.Evidence]:
+    def find(self, video: dict) -> list[evidence.Evidence]:
         out = {e.evidence_id: e for e in self.by_yt.get(video["youtube_id"], [])}
         for e in self.by_title.get(norm_title(video["song_title_guess"]), []):
             if artist_match(e.artist, video["artist"]) or artist_match(e.artist, video["channel_title"]):
@@ -349,7 +289,7 @@ class EvidenceIndex:
         return list(out.values())
 
 
-def _status(evs: list[schema.Evidence]) -> str:
+def _status(evs: list[evidence.Evidence]) -> str:
     if any(e.source_type == "manual" for e in evs):
         return "manual_evidence"
     if any(e.source_type == "wikidata" for e in evs):
@@ -361,10 +301,10 @@ def _status(evs: list[schema.Evidence]) -> str:
     return "no_article"
 
 
-def find_song_pages(client: Client, videos: list[dict], langs: list[str], log=print) -> list[schema.Evidence]:
+def find_song_pages(client: Client, videos: list[dict], langs: list[str], log=print) -> list[evidence.Evidence]:
     """Search es/en Wikipedia for each video's song article; keep exact-title pages that name the artist."""
     cfg = config.search()["wikipedia"]
-    records: list[schema.Evidence] = []
+    records: list[evidence.Evidence] = []
     for lang in langs:
         pageids: list[int] = []
         for n, v in enumerate(videos, 1):
@@ -455,16 +395,16 @@ def run(lookup: bool = True, log=print) -> dict:
     top = videos[videos["excluded_reason"] == ""].copy()
 
     # 4. evidence lookup
-    index = EvidenceIndex(schema.load_all())
+    index = EvidenceIndex(evidence.load_all())
     top_rows = top.to_dict("records")
     lookup_min = s.get("lookup_min_views", 0)
     unmatched = [v for v in top_rows if v["view_count"] >= lookup_min and not index.find(v)]
     if lookup and unmatched:
         log(f"looking up Wikipedia song articles for {len(unmatched)} videos without evidence")
         found = find_song_pages(client, unmatched, config.search()["wikipedia"]["langs"], log)
-        old = schema.load("wikipedia_seed")
-        schema.write("wikipedia_seed", old + found)
-        index = EvidenceIndex(schema.load_all())
+        old = evidence.load("wikipedia_seed")
+        evidence.write("wikipedia_seed", old + found)
+        index = EvidenceIndex(evidence.load_all())
     for v in top_rows:
         evs = index.find(v)
         v["evidence_status"] = _status(evs)
@@ -475,13 +415,10 @@ def run(lookup: bool = True, log=print) -> dict:
 
     research = top[top["evidence_status"].isin(["no_article", "article_no_filming_info"])
                    & (top["view_count"] >= lookup_min)].copy()
-    research["youtube_url"] = "https://www.youtube.com/watch?v=" + research["youtube_id"]
+    research["youtube_url"] = research["youtube_id"].map(watch_url)
     research[["youtube_url", "song_title_guess", "artist", "title", "channel_title", "view_count",
               "views_snapshot_date", "evidence_status", "evidence_urls"]] \
         .to_csv(RESEARCH_CSV, index=False)
-    if not MANUAL_CSV.exists():
-        MANUAL_CSV.parent.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame(columns=MANUAL_COLUMNS).to_csv(MANUAL_CSV, index=False)
 
     return {"artists": len(artists), "channels": len(chans), "videos": len(videos),
             "excluded": videos["excluded_reason"].value_counts().to_dict(),

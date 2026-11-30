@@ -5,7 +5,7 @@ countries and the 61 units coloured like the static map.
 - Top mode: each unit labelled with its winner (from `vmap rank`). All mode: number of videos per unit
   that pass the filters (a count of videos, not a YouTube metric).
 - Click a unit: table of every clip with a place there, sorted by raw view count, with YouTube link,
-  marks, status and evidence links (snippet on hover).
+  mark and evidence links (snippet on hover).
 - Town markers: one per municipality / geocoded place, size by number of clips; popup with the list.
 - Filters: minimum views, source type. Only confirmed (clip, unit) pairs are shown.
 """
@@ -16,8 +16,9 @@ import json
 import geopandas as gpd
 import pandas as pd
 
-from vmap import config, units as un
-from vmap.plot_map import NEIGHBOURS, label_point, unit_colors
+from vmap import config
+from vmap.output.static_map import NEIGHBOURS, label_point, unit_colors
+from vmap.territory import units as un
 
 LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/leaflet"
 
@@ -49,13 +50,13 @@ def build_data() -> dict:
         ids = [e for e in str(r.evidence_ids).split() if e in evidence]
         clips.append({"u": r.unit_id, "c": r.clip_id, "s": _str(r.song_display) or _str(r.song_title),
                       "a": _str(r.artist_display) or _str(r.artist), "p": _str(r.location_mention),
-                      "v": _num(r.view_count), "url": _str(r.youtube_url), "st": r.status, "m": _str(r.mark) or "",
+                      "v": _num(r.view_count), "url": _str(r.youtube_url), "m": _str(r.mark) or "",
                       "ev": ids, "src": sorted({evidence[e]["type"] for e in ids})})
     pl = []
     for key, g in places.groupby("place_key"):
         f = g.iloc[0]
         pl.append({"k": key, "n": _str(f["place_name"]), "u": f["unit_id"], "lat": float(f["lat"]),
-                   "lon": float(f["lon"]), "clips": [{"c": c, "st": s} for c, s in zip(g["clip_id"], g["status"])]})
+                   "lon": float(f["lon"]), "clips": [{"c": c} for c in g["clip_id"]]})
 
     w = winners.set_index("unit_id")
     lab = {u: label_point(g) for u, g in zip(units["unit_id"], units.to_crs(un.METRIC).geometry)}
@@ -88,7 +89,7 @@ PAGE = r"""<!doctype html>
 <title>Videoclips por provincia</title>
 <link rel="stylesheet" href="__LEAFLET__.css">
 <style>
-:root{--sea:#dcebf5;--land:#eee6d3;--ink:#1f1f1f;--muted:#666;--panel:#fff;--line:#e2e2e2;--accent:#2457a6;--prob:#9a6a00}
+:root{--sea:#dcebf5;--land:#eee6d3;--ink:#1f1f1f;--muted:#666;--panel:#fff;--line:#e2e2e2;--accent:#2457a6}
 *{box-sizing:border-box} html,body{margin:0;height:100%;overflow:hidden;font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink)}
 #app{display:flex;height:100vh;height:100dvh} #map{flex:1;min-width:0;background:var(--sea)}
 /* side panel: title + filters stay put, only the list (#detail) scrolls */
@@ -106,7 +107,6 @@ h1{font-size:17px;margin:0 0 6px} h2{font-size:16px;margin:14px 0 6px}
 table{border-collapse:collapse;width:100%;font-size:13px} td,th{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 th{font-size:12px;color:var(--muted);font-weight:600} td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 a{color:var(--accent)} .song{font-weight:600} .muted{color:var(--muted);font-size:12px}
-.prob td{color:var(--prob);font-style:italic} .badge{display:inline-block;font-size:11px;border:1px dashed var(--prob);color:var(--prob);border-radius:3px;padding:0 3px;font-style:normal}
 .ev a{font-size:11px;margin-right:6px}
 .lbl{background:transparent;border:0;box-shadow:none;font-size:10.5px;font-weight:600;color:#222;text-align:center;
 text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:normal;width:120px;line-height:1.15;padding:0;cursor:pointer}
@@ -152,8 +152,7 @@ const byUnit = {}; for (const c of DATA.clips) (byUnit[c.u] ||= []).push(c);
 const clipKey = c => c.u + "|" + c.c; const clipIndex = {}; for (const c of DATA.clips) clipIndex[clipKey(c)] = c;
 const state = {mode:"top", minv:0, towns:true, src:new Set(["press","wikipedia","wikidata","manual"]), unit:null};
 
-function passes(c){
-  if (c.st !== "confirmed") return false;
+function passes(c){            // (the page only holds confirmed clips)
   if (state.minv > 0 && (c.v == null || c.v < state.minv)) return false;
   if (c.src.length && !c.src.some(s => state.src.has(s))) return false;
   return true;
@@ -202,16 +201,15 @@ function refreshPlaces(){
   for (const p of DATA.places){
     const cl = p.clips.map(x => clipIndex[p.u + "|" + x.c]).filter(c => c && passes(c));
     if (!cl.length) continue;
-    const conf = cl.some(c => c.st === "confirmed");
-    const m = L.circleMarker([p.lat, p.lon], {radius: 3 + 2.2*Math.sqrt(cl.length), color: conf ? "#7a2e2e" : "#9a6a00",
-      weight: 1, dashArray: conf ? null : "2 2", fillColor: conf ? "#d9534f" : "#f0c36d", fillOpacity: 0.85});
+    const m = L.circleMarker([p.lat, p.lon], {radius: 3 + 2.2*Math.sqrt(cl.length), color: "#7a2e2e",
+      weight: 1, fillColor: "#d9534f", fillOpacity: 0.85});
     m.bindPopup(() => placePopup(p, cl), {maxHeight: 320, autoPanPadding: [20, 20]}); m.bindTooltip(p.n || "", {direction:"top"}); m.addTo(placeLayer);
   }
 }
 function placePopup(p, cl){
   const box = el("div", {style:"max-width:280px"}, el("b", {}, p.n || ""), el("div", {class:"muted"}, cl.length + " videoclip(s)"));
-  for (const c of sortClips(cl)) box.append(el("div", {style: c.st==="probable"?"color:#9a6a00;font-style:italic":""},
-    a(c.url, (c.a ? c.a + " – " : "") + (c.s || "?")), marks(c.m), " · ", fmt(c.v), c.st==="probable" ? " (no confirmado)" : ""));
+  for (const c of sortClips(cl)) box.append(el("div", {},
+    a(c.url, (c.a ? c.a + " – " : "") + (c.s || "?")), marks(c.m), " · ", fmt(c.v)));
   return box;
 }
 
@@ -229,9 +227,8 @@ function showUnit(id){
   for (const c of list){
     const ev = el("div", {class:"ev"});
     for (const e of c.ev.slice(0, 4)) { const x = DATA.evidence[e]; if (x) ev.append(a(x.url, x.dom, x.txt)); }
-    t.append(el("tr", {class: c.st === "probable" ? "prob" : ""},
+    t.append(el("tr", {},
       el("td", {}, el("div", {class:"song"}, a(c.url, (c.a ? c.a + " – " : "") + (c.s || "?")), marks(c.m)),
-         c.st === "probable" ? el("span", {class:"badge"}, "no confirmado") : null,
          c.url ? null : el("div", {class:"muted"}, "sin vídeo oficial encontrado")),
       el("td", {}, c.p || ""), el("td", {class:"v"}, fmt(c.v)), el("td", {}, ev)));
   }

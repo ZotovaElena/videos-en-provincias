@@ -14,26 +14,18 @@ Only raw viewCount values are used (selection of the maximum; no sums or average
 """
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
-from vmap import config, units as un
+from vmap import config, evidence
+from vmap.resolve import names as cl
+from vmap.sources import manual
+from vmap.territory import units as un
 
 PROCESSED = config.PROCESSED
-OVERRIDES = config.MANUAL / "overrides.csv"
-OVERRIDE_COLUMNS = ["unit_id", "clip_id", "action", "note"]
 VIDEO_COLS = ["clip_id", "youtube_id", "youtube_url", "title", "channel_title", "channel_url", "view_count",
               "views_snapshot_date"]
-
-
-def load_overrides(path=OVERRIDES) -> pd.DataFrame:
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame(columns=OVERRIDE_COLUMNS).to_csv(path, index=False)
-    ov = pd.read_csv(path, dtype=str).fillna("")
-    bad = ov[~ov["action"].isin(["accept", "reject", "force"])]
-    if len(bad):
-        raise ValueError(f"{path}: unknown action(s) {bad['action'].tolist()} (use accept | reject | force)")
-    return ov
 
 
 def apply_overrides(locs: pd.DataFrame, ov: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
@@ -59,10 +51,6 @@ def apply_overrides(locs: pd.DataFrame, ov: pd.DataFrame) -> tuple[pd.DataFrame,
 def display_artist(artist, yt_title) -> str:
     """Artist as written in the official video title ('Álvaro Soler - El Mismo Sol' → 'Álvaro Soler') when it
     matches the clip artist; channel-derived names like 'AlvaroSoler' or 'rozalen' read badly on a map."""
-    import re
-
-    from vmap.resolve import clips as cl
-
     if isinstance(yt_title, str) and " - " in yt_title:
         left = re.sub(r"(?i)\s+(?:ft\.?|feat\.?|featuring)\s.*$", "", yt_title.split(" - ")[0])
         left = re.sub(r"\s+", " ", re.sub(r"#\w+", "", left)).strip()
@@ -73,8 +61,6 @@ def display_artist(artist, yt_title) -> str:
 
 
 def display_song(song) -> str:
-    import re
-
     s = re.sub(r"#\w+", "", str(song))
     s = re.sub(r"(?i)\s+(?:ft\.?|feat\.?|featuring)\s.*$", "", s)
     return re.sub(r"\s+", " ", s).strip(" -")
@@ -88,13 +74,8 @@ def mark_manual_evidence(locs: pd.DataFrame, manual_ids: set[str]) -> pd.DataFra
     return locs
 
 
-def manual_evidence_ids(path=None) -> set[str]:
-    import json
-
-    path = path or config.INTERIM / "evidence" / "manual.jsonl"
-    if not path.exists():
-        return set()
-    return {json.loads(line)["evidence_id"] for line in path.open(encoding="utf-8") if line.strip()}
+def manual_evidence_ids() -> set[str]:
+    return {e.evidence_id for e in evidence.load("manual")}
 
 
 def marks(row) -> str:
@@ -157,7 +138,7 @@ def run(log=print) -> dict:
     ev_rows = pd.read_csv(config.INTERIM / "location_evidence.csv", dtype={"unit_id": str, "ine": str})
     units = un.load()
     locs = mark_manual_evidence(locs, manual_evidence_ids())
-    locs, warnings = apply_overrides(locs, load_overrides())
+    locs, warnings = apply_overrides(locs, manual.load_overrides())
     for w in warnings:
         log(f"  WARNING {w}")
     winners, cands, pairs = rank(locs, videos, dict(zip(units["unit_id"], units["name"])))
@@ -170,6 +151,6 @@ def run(log=print) -> dict:
     snaps = sorted({str(s)[:10] for s in winners["views_snapshot_date"].dropna()})
     return {"units_with_winner": int(winners["has_data"].sum()), "units_sin_datos": int((~winners["has_data"]).sum()),
             "clip_unit_pairs": len(pairs), "confirmed_pairs": int((pairs["status"] == "confirmed").sum()),
-            "places": places["place_key"].nunique(), "overrides_applied": len(load_overrides()) - len(warnings),
+            "places": places["place_key"].nunique(), "overrides_applied": len(manual.load_overrides()) - len(warnings),
             "winners_reviewed": int(winners["reviewed"].eq(True).sum()) if "reviewed" in winners else 0,
             "snapshot_dates": snaps}

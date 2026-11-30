@@ -20,9 +20,13 @@ import json
 import re
 from pathlib import Path
 
+import pandas as pd
+
 from vmap import config
+from vmap.evidence import Evidence
 from vmap.extract import gazetteer as gz
-from vmap.extract.schema import Evidence
+from vmap.http import domain
+from vmap.sources import seed
 
 VERSION = "rules:v1"
 EXTRACTED_JSONL = config.INTERIM / "extracted.jsonl"
@@ -347,12 +351,6 @@ def headline_artist(text: str | None) -> str | None:
     return None if first in FUNCTION_WORDS or first in {"vídeo", "video", "galería", "fotos"} else name
 
 
-def _domain(url: str) -> str:
-    from urllib.parse import urlsplit
-
-    return urlsplit(url).netloc.lower()
-
-
 def extract(ev: Evidence, g: gz.Gazetteer, artists: ArtistIndex | None = None) -> Evidence | None:
     """Evidence copy with places, partial, song and artist filled; None when no filming place found."""
     if ev.source_type == "manual":
@@ -375,7 +373,7 @@ def extract(ev: Evidence, g: gz.Gazetteer, artists: ArtistIndex | None = None) -
         return None
 
     full = ev.evidence_text + "\n" + (title or "")
-    es_domain = _domain(ev.source_url).endswith(".es")
+    es_domain = domain(ev.source_url).endswith(".es")
     spain = bool(g.spain_cues and g.spain_cues.search(full)) or es_domain
 
     def spain_near(p: dict) -> bool:
@@ -446,10 +444,6 @@ def extract(ev: Evidence, g: gz.Gazetteer, artists: ArtistIndex | None = None) -
 
 
 def load_artists() -> ArtistIndex:
-    import pandas as pd
-
-    from vmap.sources import seed
-
     names = []
     if seed.TOP_CSV.exists():
         names += pd.read_csv(seed.TOP_CSV, usecols=["artist"])["artist"].dropna().tolist()

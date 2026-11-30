@@ -14,15 +14,13 @@ import yaml
 from unidecode import unidecode
 
 from vmap import config
+from vmap.territory import places as pl
+from vmap.territory.units import IGN, PROV_SHP
 
 ADMIN_CSV = config.INTERIM / "admin_names.csv"
 GAZ_YAML = config.CONFIG / "gazetteer.yaml"
-IGN = config.RAW / "lineas_limite"
 ADMIN_SHP = {
-    "province": [IGN / "SHP_ETRS89/recintos_provinciales_inspire_peninbal_etrs89/"
-                       "recintos_provinciales_inspire_peninbal_etrs89.shp",
-                 IGN / "SHP_WGS84/recintos_provinciales_inspire_canarias_wgs84/"
-                       "recintos_provinciales_inspire_canarias_wgs84.shp"],
+    "province": PROV_SHP,
     "region": [IGN / "SHP_ETRS89/recintos_autonomicas_inspire_peninbal_etrs89/"
                      "recintos_autonomicas_inspire_peninbal_etrs89.shp"],
 }
@@ -178,8 +176,6 @@ def build(places: pd.DataFrame, admin: pd.DataFrame, cfg: dict) -> Gazetteer:
 
 @lru_cache(maxsize=1)
 def load() -> Gazetteer:
-    from vmap import places as pl
-
     with open(GAZ_YAML, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     return build(pl.load(), admin_names(), cfg)

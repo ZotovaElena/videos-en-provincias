@@ -2,8 +2,7 @@
 
 Outputs (data/interim/):
   location_evidence.csv  one row per (record, place mention, unit): the detailed trail behind everything
-  clip_locations.csv     one row per (clip, unit): n_sources, domains, reference press, partial, shared
-                         area, status (confirmed | probable | rejected) and the reasons when not confirmed
+  clip_locations.csv     one row per (clip, unit): n_sources, domains, partial, shared area, status (confirmed | probable | rejected) and the reasons when not confirmed
   clips.csv              one row per clip: artist, song, linked YouTube candidates
   review_queue.csv       places / links needing a human decision, and near-duplicate clips (never merged)
 
@@ -15,34 +14,19 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from urllib.parse import urlsplit
 
 import pandas as pd
-import yaml
 
 from vmap import config
 from vmap.extract import rules
-from vmap.resolve import clips as cl
+from vmap.http import domain
 from vmap.resolve.geo import GeoResolver
-from vmap.resolve.link import STRONG, Linker, near_duplicates
+from vmap.resolve.link import Linker, STRONG, near_duplicates
+from vmap.sources import seed
 
 OUT = config.INTERIM
 CONFIDENT = 0.7
 REJECT = {"not_actual", "foreign_place", "outside_spain"}
-
-
-def domain(url: str) -> str:
-    d = urlsplit(url).netloc.lower()
-    return d[4:] if d.startswith("www.") else d
-
-
-def reference_domains() -> list[str]:
-    with open(config.CONFIG / "reference_press.yaml", encoding="utf-8") as f:
-        return [d.lower() for d in yaml.safe_load(f)["domains"]]
-
-
-def is_reference(d: str, refs: list[str]) -> bool:
-    return any(d == r or d.endswith("." + r) for r in refs)
 
 
 def query_ine() -> dict[str, str]:
@@ -104,21 +88,19 @@ def record_rows(ev, ids, method, clip, geo: GeoResolver, ctx: set[str]) -> list[
     return rows
 
 
-def aggregate(ev_rows: pd.DataFrame, refs: list[str]) -> pd.DataFrame:
+def aggregate(ev_rows: pd.DataFrame) -> pd.DataFrame:
     rank = {"confirmed": 0, "probable": 1, "rejected": 2}
     rows = []
     for (clip, unit), g in ev_rows.dropna(subset=["clip_id", "unit_id"]).groupby(["clip_id", "unit_id"]):
         best = min(g["status"], key=rank.get)
         kept = g[g["status"] == best]
         point = g.dropna(subset=["lat"]).sort_values("precision", key=lambda s: s != "municipality")
-        doms = sorted(set(kept["domain"]))
         rows.append({
             "clip_id": clip, "unit_id": unit, "artist": g["artist"].iloc[0], "song_title": g["song_title"].iloc[0],
             "location_mention": "; ".join(dict.fromkeys(kept["location_mention"])),
             "lat": point["lat"].iloc[0] if len(point) else None, "lon": point["lon"].iloc[0] if len(point) else None,
             "ine_municipality": next((i for i in kept["ine"] if isinstance(i, str)), None),
-            "n_sources": kept["source_url"].nunique(), "n_independent_domains": len(doms),
-            "has_reference_press": any(is_reference(d, refs) for d in doms), "domains": " ".join(doms),
+            "n_sources": kept["source_url"].nunique(), "domains": " ".join(sorted(set(kept["domain"]))),
             "partial": bool(kept["partial"].any()), "shared_area": bool(kept["shared_area"].any()),
             "status": best,
             "reasons": "" if best == "confirmed" else " ".join(sorted({r for x in kept["reasons"] for r in x.split()})),
@@ -148,11 +130,9 @@ def clip_table(ev_rows: pd.DataFrame, linker: Linker) -> pd.DataFrame:
 
 
 def run(log=print) -> dict:
-    from vmap.sources import seed
-
     records = rules.load()
     linker = Linker(pd.read_csv(seed.TOP_CSV, dtype={"youtube_id": str}))
-    geo, q2ine, refs = GeoResolver(), query_ine(), reference_domains()
+    geo, q2ine = GeoResolver(), query_ine()
     rows, methods = [], Counter()
     for i, ev in enumerate(records, 1):
         ids, method = linker.link(ev)
@@ -162,7 +142,7 @@ def run(log=print) -> dict:
         if i % 200 == 0:
             log(f"  {i}/{len(records)} records")
     ev_rows = pd.DataFrame(rows)
-    locs = aggregate(ev_rows, refs)
+    locs = aggregate(ev_rows)
     clips = clip_table(ev_rows, linker)
     dups = near_duplicates(clips) if len(clips) else pd.DataFrame()
 

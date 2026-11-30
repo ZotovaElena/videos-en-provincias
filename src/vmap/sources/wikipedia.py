@@ -14,16 +14,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from vmap import config
-from vmap.extract import schema
-from vmap.extract.schema import Evidence, evidence_id
+from vmap import config, evidence
+from vmap import wikidata_api as wd
+from vmap.evidence import Evidence, evidence_id
 from vmap.http import Client, retrieved_at
 
-WD_API = "https://www.wikidata.org/w/api.php"
 BATCH = 50
 
 SONG_CLASSES = {"Q7366", "Q134556", "Q105543609", "Q2188189", "Q193977"}
-ARTIST_CLASSES = {"Q5", "Q215380", "Q5741069", "Q2088357", "Q9212979", "Q19849001"}
 ALBUM_CLASSES = {"Q482994", "Q208569", "Q169930", "Q209939"}
 
 YOUTUBE_RE = re.compile(r"(?:youtube\.com/(?:watch\?(?:[^\s|\]}]*&)?v=|embed/|shorts/)|youtu\.be/)"
@@ -164,7 +162,7 @@ def search_titles(client: Client, lang: str, query: str, limit: int, refresh=Fal
 def sitelink_titles(client: Client, qids: list[str], langs: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {lang: [] for lang in langs}
     for chunk in _chunks(sorted(set(qids))):
-        d = client.get_json(WD_API, {"action": "wbgetentities", "ids": "|".join(chunk),
+        d = client.get_json(wd.API, {"action": "wbgetentities", "ids": "|".join(chunk),
                                      "props": "sitelinks", "format": "json"})
         for ent in d.get("entities", {}).values():
             for lang in langs:
@@ -202,7 +200,7 @@ def item_info(client: Client, qids: list[str]) -> dict[str, dict]:
     """P31 classes and P175 performer labels for each item."""
     info, performer_qids = {}, set()
     for chunk in _chunks(sorted(set(qids))):
-        d = client.get_json(WD_API, {"action": "wbgetentities", "ids": "|".join(chunk),
+        d = client.get_json(wd.API, {"action": "wbgetentities", "ids": "|".join(chunk),
                                      "props": "claims", "format": "json"})
         for qid, ent in d.get("entities", {}).items():
             claims = ent.get("claims", {})
@@ -213,7 +211,7 @@ def item_info(client: Client, qids: list[str]) -> dict[str, dict]:
             performer_qids.update(info[qid]["performers"])
     labels = {}
     for chunk in _chunks(sorted(performer_qids)):
-        d = client.get_json(WD_API, {"action": "wbgetentities", "ids": "|".join(chunk),
+        d = client.get_json(wd.API, {"action": "wbgetentities", "ids": "|".join(chunk),
                                      "props": "labels", "languages": "es|mul|en", "format": "json"})
         for qid, ent in d.get("entities", {}).items():
             lab = ent.get("labels", {})
@@ -226,7 +224,7 @@ def item_info(client: Client, qids: list[str]) -> dict[str, dict]:
 def page_kind(classes: set[str]) -> str:
     if classes & SONG_CLASSES:
         return "song"
-    if classes & ARTIST_CLASSES:
+    if classes & wd.ARTIST_CLASSES:
         return "artist"
     if classes & ALBUM_CLASSES:
         return "album"
@@ -255,7 +253,7 @@ def page_to_evidence(page: dict, info: dict, cfg: dict) -> list[Evidence]:
 def run(client: Client | None = None, refresh: bool = False, log=print) -> list[Evidence]:
     cfg = config.search()["wikipedia"]
     client = client or Client(stage="wikipedia")
-    wd_qids = [e.wikidata_qid for e in schema.load("wikidata") if e.wikidata_qid]
+    wd_qids = [e.wikidata_qid for e in evidence.load("wikidata") if e.wikidata_qid]
     seeds = sitelink_titles(client, wd_qids, cfg["langs"]) if wd_qids else {}
     pages = []
     for lang in cfg["langs"]:

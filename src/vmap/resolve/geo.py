@@ -11,11 +11,11 @@ Each result carries `reasons`: anything that should send the place to human revi
 """
 from __future__ import annotations
 
-from vmap import units as un, wd
+from vmap import wikidata_api as wd
 from vmap.http import Client, HttpError, OfflineError
+from vmap.territory import units as un
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
-ISLAND_PROVINCES = {"07", "35", "38"}
 SPECIFICITY = {"island": 0, "municipality": 1, "landmark": 2, "province": 3, "region": 4}
 # Nominatim results accepted as filming places (OSM category → types; None = any type)
 OK_CATEGORIES = {
@@ -118,7 +118,7 @@ class GeoResolver:
         provs = sorted({p for c in top for p in c["provinces"]})
         if len(provs) != 1:
             return self._none(f"{kind}_level")
-        if provs[0] in ISLAND_PROVINCES:
+        if provs[0] in un.ISLAND_PROVINCES:
             return self._none("island_province_level")
         return {"unit_ids": provs, "ine": None, "lat": None, "lon": None, "precision": kind,
                 "shared_area": False, "reasons": []}
