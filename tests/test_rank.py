@@ -100,3 +100,19 @@ def test_label_text_and_point():
     # unit with an islet: the label goes on the big part, not on the islet or between them
     geom = MultiPolygon([box(0, 0, 10, 10), box(20, 20, 20.5, 20.5)])
     assert box(0, 0, 10, 10).contains(label_point(geom))
+
+
+def test_manual_review_overrides_weak_source_mark():
+    weak = {**loc("1", "28", domains=1, ref=False), "reviewed": True}
+    assert rank.marks(weak) == ""
+    assert rank.marks({**weak, "partial": True}) == "†"
+
+
+def test_accept_and_manual_evidence_count_as_reviewed():
+    locs = pd.DataFrame([{**loc("a", "28", domains=1), "evidence_ids": "e1"},
+                         {**loc("b", "28", domains=1), "evidence_ids": "e2 m1"},
+                         {**loc("c", "28", domains=1), "evidence_ids": "e3"}])
+    locs = rank.mark_manual_evidence(locs, {"m1"})
+    ov = pd.DataFrame([{"unit_id": "28", "clip_id": "a", "action": "accept", "note": ""}])
+    out, _ = rank.apply_overrides(locs, ov)
+    assert out.set_index("clip_id")["reviewed"].to_dict() == {"a": True, "b": True, "c": False}

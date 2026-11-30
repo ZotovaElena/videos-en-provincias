@@ -7,7 +7,10 @@ Outputs (data/processed/):
   candidates_by_unit.csv  top 5 confirmed clips with a video per unit
   clips_by_unit.csv       every (clip, unit) pair that is not rejected, confirmed and probable
   clips_by_place.csv      every (clip, place) pair that is not rejected, for town markers
-Marks: † partial or shared area; ‡ fewer than 2 independent domains or no reference press.
+Manual review is the final word: a (clip, unit) pair accepted or forced in overrides.csv, or backed by a row
+of data/manual/manual_evidence.csv, is "reviewed" and no rule can mark it as weakly sourced.
+Marks: † partial or shared area; ‡ not reviewed by hand and (fewer than 2 independent domains or no reference
+press).
 Only raw viewCount values are used (selection of the maximum; no sums or averages).
 """
 from __future__ import annotations
@@ -39,6 +42,8 @@ def apply_overrides(locs: pd.DataFrame, ov: pd.DataFrame) -> tuple[pd.DataFrame,
     locs = locs.copy()
     locs["forced"] = False
     locs["override_note"] = ""
+    if "reviewed" not in locs:
+        locs["reviewed"] = False
     warnings = []
     for o in ov.itertuples(index=False):
         m = (locs["unit_id"] == o.unit_id) & (locs["clip_id"] == o.clip_id)
@@ -47,6 +52,7 @@ def apply_overrides(locs: pd.DataFrame, ov: pd.DataFrame) -> tuple[pd.DataFrame,
             continue
         locs.loc[m, "status"] = "rejected" if o.action == "reject" else "confirmed"
         locs.loc[m, "forced"] = o.action == "force"
+        locs.loc[m, "reviewed"] = o.action in ("accept", "force")
         locs.loc[m, "override_note"] = f"{o.action}: {o.note}".strip()
     return locs, warnings
 
@@ -75,9 +81,27 @@ def display_song(song) -> str:
     return re.sub(r"\s+", " ", s).strip(" -")
 
 
+def mark_manual_evidence(locs: pd.DataFrame, manual_ids: set[str]) -> pd.DataFrame:
+    """Pairs backed by the person's own evidence rows count as reviewed."""
+    locs = locs.copy()
+    ids = locs["evidence_ids"].fillna("").astype(str).str.split()
+    locs["reviewed"] = [bool(manual_ids & set(x)) for x in ids]
+    return locs
+
+
+def manual_evidence_ids(path=None) -> set[str]:
+    import json
+
+    path = path or config.INTERIM / "evidence" / "manual.jsonl"
+    if not path.exists():
+        return set()
+    return {json.loads(line)["evidence_id"] for line in path.open(encoding="utf-8") if line.strip()}
+
+
 def marks(row) -> str:
     dagger = bool(row["partial"]) or bool(row["shared_area"])
-    ddagger = int(row["n_independent_domains"]) < 2 or not bool(row["has_reference_press"])
+    weak = int(row["n_independent_domains"]) < 2 or not bool(row["has_reference_press"])
+    ddagger = weak and not bool(row.get("reviewed", False))
     return ("†" if dagger else "") + ("‡" if ddagger else "")
 
 
@@ -101,7 +125,8 @@ def rank(locs: pd.DataFrame, videos: pd.DataFrame, unit_names: dict[str, str], t
                         "youtube_id": w["youtube_id"], "youtube_url": w["youtube_url"],
                         "view_count": int(w["view_count"]), "views_snapshot_date": w["views_snapshot_date"],
                         "mark": w["mark"], "location_mention": w["location_mention"],
-                        "n_sources": int(w["n_sources"]), "sources": w["domains"], "forced": bool(w["forced"])})
+                        "n_sources": int(w["n_sources"]), "sources": w["domains"], "forced": bool(w["forced"]),
+                        "reviewed": bool(w.get("reviewed", False))})
         cands.append(g.head(top_n).assign(rank=range(1, min(top_n, len(g)) + 1)))
     winners = pd.DataFrame(winners)
     cands = pd.concat(cands, ignore_index=True) if cands else pd.DataFrame()
@@ -135,6 +160,7 @@ def run(log=print) -> dict:
     videos = pd.read_csv(config.INTERIM / "youtube_videos.csv")
     ev_rows = pd.read_csv(config.INTERIM / "location_evidence.csv", dtype={"unit_id": str, "ine": str})
     units = un.load()
+    locs = mark_manual_evidence(locs, manual_evidence_ids())
     locs, warnings = apply_overrides(locs, load_overrides())
     for w in warnings:
         log(f"  WARNING {w}")
@@ -149,4 +175,5 @@ def run(log=print) -> dict:
     return {"units_with_winner": int(winners["has_data"].sum()), "units_sin_datos": int((~winners["has_data"]).sum()),
             "clip_unit_pairs": len(pairs), "confirmed_pairs": int((pairs["status"] == "confirmed").sum()),
             "places": places["place_key"].nunique(), "overrides_applied": len(load_overrides()) - len(warnings),
+            "winners_reviewed": int(winners["reviewed"].eq(True).sum()) if "reviewed" in winners else 0,
             "snapshot_dates": snaps}

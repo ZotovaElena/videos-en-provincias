@@ -26,7 +26,7 @@ NEIGHBOURS = ["PRT", "FRA", "AND", "MAR", "DZA", "GIB", "SAH"]
 CANARIAS = ("35", "38")
 TITLE = "El videoclip más visto en YouTube rodado en cada provincia e isla"
 LEGEND = ("† Rodado solo en parte allí o en una comarca compartida  ·  "
-          "‡ Una sola fuente, o sin prensa de referencia que lo confirme")
+          "‡ Sin revisión manual y con una sola fuente o sin prensa de referencia")
 # initial label offsets (km) for units whose label goes outside, before adjustText tidies them up
 OFFSETS = {"07-MEN": (70, 70), "07-MAL": (120, -85), "07-IBI": (-20, 95), "07-FOR": (95, -60),
            "51": (70, -75), "52": (90, -45),
