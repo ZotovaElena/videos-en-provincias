@@ -132,7 +132,6 @@ button{font:inherit;font-size:12px}
 </div>
 <div class="legend">
  <span><b>†</b> Rodado solo en parte allí o en una zona compartida por varias provincias</span>
- <span><b>‡</b> Sin revisión manual y con una sola fuente o sin prensa de referencia</span>
 </div>
 <div id="detail"><p class="muted">Haz clic en una provincia o isla para ver todos sus videoclips, o en un
 punto para ver los de esa localidad.</p></div>
@@ -159,8 +158,7 @@ function passes(c){
   if (c.src.length && !c.src.some(s => state.src.has(s))) return false;
   return true;
 }
-const MARK_TEXT = {"†": "Rodado solo en parte allí o en una zona compartida por varias provincias",
-                   "‡": "Sin revisión manual y con una sola fuente o sin prensa de referencia"};
+const MARK_TEXT = {"†": "Rodado solo en parte allí o en una zona compartida por varias provincias"};
 function marks(m){const box=el("span",{});for(const ch of (m||""))box.append(el("span",{class:"mk",title:MARK_TEXT[ch]||null},ch));return box}
 const sortClips = l => l.slice().sort((x,y)=>(y.v??-1)-(x.v??-1));
 

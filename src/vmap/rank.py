@@ -8,9 +8,8 @@ Outputs (data/processed/):
   clips_by_unit.csv       every (clip, unit) pair that is not rejected, confirmed and probable
   clips_by_place.csv      every (clip, place) pair that is not rejected, for town markers
 Manual review is the final word: a (clip, unit) pair accepted or forced in overrides.csv, or backed by a row
-of data/manual/manual_evidence.csv, is "reviewed" and no rule can mark it as weakly sourced.
-Marks: † partial or shared area; ‡ not reviewed by hand and (fewer than 2 independent domains or no reference
-press).
+of data/manual/manual_evidence.csv, is "reviewed" (column `reviewed`).
+Mark: † partial or shared area. (No weak-source mark: every winner is reviewed by hand.)
 Only raw viewCount values are used (selection of the maximum; no sums or averages).
 """
 from __future__ import annotations
@@ -99,10 +98,7 @@ def manual_evidence_ids(path=None) -> set[str]:
 
 
 def marks(row) -> str:
-    dagger = bool(row["partial"]) or bool(row["shared_area"])
-    weak = int(row["n_independent_domains"]) < 2 or not bool(row["has_reference_press"])
-    ddagger = weak and not bool(row.get("reviewed", False))
-    return ("†" if dagger else "") + ("‡" if ddagger else "")
+    return "†" if bool(row["partial"]) or bool(row["shared_area"]) else ""
 
 
 def rank(locs: pd.DataFrame, videos: pd.DataFrame, unit_names: dict[str, str], top_n: int = 5):

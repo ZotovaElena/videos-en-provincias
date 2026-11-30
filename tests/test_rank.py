@@ -21,9 +21,8 @@ def test_marks():
     assert rank.marks(loc("1", "28")) == ""
     assert rank.marks(loc("1", "28", partial=True)) == "†"
     assert rank.marks(loc("1", "28", shared=True)) == "†"
-    assert rank.marks(loc("1", "28", domains=1)) == "‡"
-    assert rank.marks(loc("1", "28", ref=False)) == "‡"
-    assert rank.marks(loc("1", "28", partial=True, domains=1)) == "†‡"
+    assert rank.marks(loc("1", "28", domains=1, ref=False)) == ""      # no weak-source mark any more
+    assert rank.marks(loc("1", "28", partial=True, domains=1)) == "†"
 
 
 def test_winner_is_max_views_among_confirmed_with_video():
@@ -94,18 +93,12 @@ def test_label_text_and_point():
 
     from vmap.plot_map import label_point, label_text
 
-    w = {"has_data": True, "artist_display": "Shakira", "song_display": "Chantaje", "mark": "‡"}
-    assert label_text(w) == "Shakira – Chantaje ‡"
+    w = {"has_data": True, "artist_display": "Shakira", "song_display": "Chantaje", "mark": "†"}
+    assert label_text(w) == "Shakira – Chantaje †"
     assert label_text({"has_data": False}) == ""
     # unit with an islet: the label goes on the big part, not on the islet or between them
     geom = MultiPolygon([box(0, 0, 10, 10), box(20, 20, 20.5, 20.5)])
     assert box(0, 0, 10, 10).contains(label_point(geom))
-
-
-def test_manual_review_overrides_weak_source_mark():
-    weak = {**loc("1", "28", domains=1, ref=False), "reviewed": True}
-    assert rank.marks(weak) == ""
-    assert rank.marks({**weak, "partial": True}) == "†"
 
 
 def test_accept_and_manual_evidence_count_as_reviewed():

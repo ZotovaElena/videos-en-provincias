@@ -25,8 +25,7 @@ NODATA, SEA, LAND, EDGE = "#d9d9d9", "#dcebf5", "#eee6d3", "#6f6f6f"
 NEIGHBOURS = ["PRT", "FRA", "AND", "MAR", "DZA", "GIB", "SAH"]
 CANARIAS = ("35", "38")
 TITLE = "El videoclip más visto en YouTube rodado en cada provincia e isla"
-LEGEND = ("† Rodado solo en parte allí o en una comarca compartida  ·  "
-          "‡ Sin revisión manual y con una sola fuente o sin prensa de referencia")
+LEGEND = "† Rodado solo en parte allí o en una comarca compartida"
 # initial label offsets (km) for units whose label goes outside, before adjustText tidies them up
 OFFSETS = {"07-MEN": (70, 70), "07-MAL": (120, -85), "07-IBI": (-20, 95), "07-FOR": (95, -60),
            "51": (70, -75), "52": (90, -45),
