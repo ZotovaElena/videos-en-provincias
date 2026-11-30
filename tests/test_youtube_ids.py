@@ -65,3 +65,16 @@ def test_slash_live_title_excluded():
 
 def test_live_performance_excluded():
     assert ids.check(row(title="Naiara - Kenbo (Official Live Performance Video)"), "Naiara", "Kenbo", S)[2] == "title_live"
+
+
+def test_vevo_channels_are_official():
+    gims = row(title="GIMS - Bella (Clip officiel)", channel_title="MaitreGimsVEVO")
+    assert ids.check(gims, "Gims", "Bella", S)[0]
+    label = row(title="Alaska Y Dinarama - A Quién Le Importa (Videoclip)", channel_title="sarqmusicVEVO",
+                category_id="22")
+    ok, chan, _ = ids.check(label, "Alaska y Dinarama", "¿A quién le importa?", S)
+    assert ok and not chan
+    # still needs the artist in the title, and a non-VEVO channel keeps the category rule
+    assert not ids.check(row(title="Bella (Clip officiel)", channel_title="SomeLabelVEVO"), "Gims", "Bella", S)[0]
+    assert ids.check(row(title="Gisela - Kenbo", channel_title="Gisela", category_id="22"),
+                     "Gisela", "Kenbo", S)[2] == "category_22"

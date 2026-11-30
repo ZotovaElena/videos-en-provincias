@@ -76,10 +76,16 @@ def channel_is_artist(artist: str, channel_title: str) -> bool:
     return bool(chan) and any(fuzz.ratio(_squash(a), chan) >= 90 for a in cl.split_artists(artist))
 
 
+def is_vevo(channel_title: str) -> bool:
+    """VEVO channels only carry official uploads (artist or label: 'MaitreGimsVEVO', 'sarqmusicVEVO')."""
+    return bool(re.search(r"(?i)vevo\s*$", channel_title or ""))
+
+
 def check(row: dict, artist: str, song: str, settings: dict) -> tuple[bool, bool, str]:
     """(acceptable, channel_matches_artist, reason) for one candidate video."""
+    vevo = is_vevo(row["channel_title"])
     reason = seed.exclusion_reason(row, {**settings, "min_views": 0})
-    if reason:
+    if reason and not (vevo and reason.startswith("category_")):   # VEVO videos are sometimes filed as People & Blogs
         return False, False, reason
     artist = clean_artist(artist)
     title = cl.norm_title(row["title"])                  # "ft. Tomatito" removed before matching the song
@@ -88,6 +94,9 @@ def check(row: dict, artist: str, song: str, settings: dict) -> tuple[bool, bool
         return False, False, "song_not_in_title"
     if channel_is_artist(artist, row["channel_title"]):
         return True, True, ""
+    # any VEVO channel, when the title names the artist ('Alaska Y Dinarama - A Quién Le Importa' on sarqmusicVEVO)
+    if vevo and cl.artist_match(artist, row["title"]):
+        return True, _squash(clean_artist(artist)) in _squash(_channel_name(row["channel_title"])), ""
     # a collaborator's own channel: ROSALÍA's channel for "ROSALÍA & Travis Scott - TKN"
     chan = _squash(_channel_name(row["channel_title"]))
     if cl.artist_match(artist, row["title"]) and len(chan) >= 3 and chan in _squash(row["title"]):
