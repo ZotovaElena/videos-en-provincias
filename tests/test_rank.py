@@ -89,11 +89,13 @@ def test_neighbours_never_share_a_colour():
 def test_label_text_and_point():
     from shapely.geometry import MultiPolygon, box
 
-    from vmap.output.static_map import label_point, label_text
+    from vmap.output.labels import CALLOUTS, credit_lines, label_point, placement
 
     w = {"has_data": True, "artist_display": "Shakira", "song_display": "Chantaje", "mark": "†"}
-    assert label_text(w) == "Shakira – Chantaje †"
-    assert label_text({"has_data": False}) == ""
+    assert credit_lines(w) == ("Shakira", "Chantaje †")                 # no dash: artist and song apart
+    assert credit_lines({"has_data": False}) == ("", "")
+    assert placement("48")["line"] and not placement("28")["line"] and placement("41") is None
+    assert all(d in ("center", "top", "bottom", "left", "right") for _, _, d in CALLOUTS.values())
     # unit with an islet: the label goes on the big part, not on the islet or between them
     geom = MultiPolygon([box(0, 0, 10, 10), box(20, 20, 20.5, 20.5)])
     assert box(0, 0, 10, 10).contains(label_point(geom))

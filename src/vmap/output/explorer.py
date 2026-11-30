@@ -17,27 +17,11 @@ import geopandas as gpd
 import pandas as pd
 
 from vmap import config
-from vmap.output.static_map import NEIGHBOURS, label_point, unit_colors
+from vmap.output.labels import label_point, placement
+from vmap.output.static_map import NEIGHBOURS, unit_colors
 from vmap.territory import units as un
 
 LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/leaflet"
-# Callouts, kept by hand: labels of small or crowded units sit at (lat, lon), usually in the sea, joined to the
-# unit by a thin line. The direction says on which side of that point the text goes (Leaflet tooltip
-# direction): Bizkaia's text grows to the west and Gipuzkoa's to the east, so they never collide.
-CALLOUTS = {
-    "48": (43.72, -2.95, "left"),       # Bizkaia
-    "20": (43.72, -2.05, "right"),      # Gipuzkoa
-    "01": (44.30, -2.50, "top"),        # Araba/Álava, line between the two above
-    "51": (35.92, -6.25, "left"),       # Ceuta, Atlantic
-    "52": (35.75, -2.70, "top"),        # Melilla, Alborán sea
-    "07-MEN": (40.25, 4.30, "top"),     # Menorca
-    "07-IBI": (39.35, 1.20, "top"),     # Eivissa / Ibiza
-    "07-FOR": (38.45, 1.45, "bottom"),  # Formentera
-    "38-LPA": (28.70, -18.10, "left"),  # La Palma
-    "38-HIE": (27.55, -18.00, "bottom"),  # El Hierro
-    "38-GOM": (27.90, -17.25, "bottom"),  # La Gomera
-    "35-GRA": (29.45, -13.50, "top"),   # La Graciosa
-}
 
 
 def _num(x):
@@ -89,9 +73,9 @@ def build_data() -> dict:
                    "url": _str(wr["youtube_url"]), "v": _num(wr["view_count"]), "c": _str(wr["clip_id"])}
         props = {"id": r["unit_id"], "name": r["name"], "color": colors[r["unit_id"]], "win": win,
                  "lab": [round(lab[r["unit_id"]].y, 5), round(lab[r["unit_id"]].x, 5)]}
-        if r["unit_id"] in CALLOUTS:
-            lat, lon, direction = CALLOUTS[r["unit_id"]]
-            props.update(co=[lat, lon], dir=direction)
+        pl = placement(r["unit_id"])                        # hand-placed label (output/labels.py)
+        if pl:
+            props.update(co=list(pl["at"]), dir=pl["dir"], line=pl["line"])
         feats.append({"type": "Feature", "geometry": r.geometry.__geo_interface__, "properties": props})
     ne = gpd.read_file(config.RAW / "naturalearth" / "ne_10m_admin_0_countries.shp")
     ne = ne[ne["ADM0_A3"].isin(NEIGHBOURS)].clip((-20, 26, 6, 45))
@@ -193,11 +177,11 @@ const unitLayer = L.geoJSON(DATA.units, {style: styleUnit, onEachFeature: (f, la
   layer.on("click", () => showUnit(f.properties.id));
 }}).addTo(map);
 // labels sit on a point inside the largest part of each unit (not on an islet or in the sea); small or crowded
-// units have a callout: the label at a hand-picked point (CALLOUTS in explorer.py), a thin line and a dot
+// units have a callout: the label at a hand-picked point (output/labels.py), a thin line and a dot
 const labelLayer = L.layerGroup().addTo(map); const labels = {};
 for (const f of DATA.units.features){
   const p = f.properties, dir = p.dir || "center";
-  if (p.co) {
+  if (p.co && p.line) {
     L.polyline([p.lab, p.co], {color:"#555", weight:1, interactive:false}).addTo(labelLayer);
     L.circleMarker(p.lab, {radius:2.5, color:"#555", weight:1, fillColor:"#555", fillOpacity:1, interactive:false}).addTo(labelLayer);
   }
@@ -276,9 +260,11 @@ $("#pen").addEventListener("click", () => map.fitBounds([[35.2,-9.5],[43.9,4.4]]
 
 const foot = $("#foot");
 foot.append("Reproducciones: viewCount de YouTube tal como lo da la API, a " + (DATA.snapshot || "—") +
-  " (sin sumas ni medias). Lugar de rodaje: prensa, Wikipedia y Wikidata; solo videoclips con rodaje documentado, ",
-  "por lo que puede faltar alguno. ",
-  a("https://www.youtube.com/t/terms", "Condiciones de servicio de YouTube"), ".");
+  " (sin sumas ni medias; se actualizan al menos cada 30 días). Lugar de rodaje: prensa, Wikipedia, Wikidata y ",
+  "revisión manual; solo videoclips con rodaje documentado, por lo que puede faltar alguno. ",
+  a("https://www.youtube.com/t/terms", "Condiciones de servicio de YouTube"), ". ",
+  el("br", {}), "Privacidad: esta página no usa cookies ni recoge datos. Carga la biblioteca de mapas Leaflet ",
+  "desde unpkg.com; los enlaces llevan a YouTube y a las fuentes originales.");
 map.fitBounds([[35.2,-9.5],[43.9,4.4]]); refresh();
 </script></body></html>
 """

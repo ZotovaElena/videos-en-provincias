@@ -3,12 +3,11 @@
 Mainland + Balearics + Ceuta + Melilla in EPSG:25830; Canary Islands in a framed inset (EPSG:32628),
 lower left. Sea light blue, neighbouring countries beige (Natural Earth), units in pastel colours from a
 greedy graph colouring of the adjacency graph (neighbours never share a colour), "Sin datos" in grey.
-Each label: song title (bold) + artist (smaller) + marks; small units and islands are labelled outside
-with a leader line (adjustText). In the SVG each title links to its YouTube video.
+Each label: the artist in bold, the song (+ †) on the next line, at a fixed position: inside the unit, or for
+small and crowded units in the sea with a thin line (output/labels.py; Canary inset: CANARY_LABELS).
+Overlapping labels are reported by `vmap plot`. In the SVG each label links to its YouTube video.
 """
 from __future__ import annotations
-
-import textwrap
 
 import geopandas as gpd
 import matplotlib
@@ -17,8 +16,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import networkx as nx  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib.offsetbox import AnnotationBbox, TextArea, VPacker  # noqa: E402
+from pyproj import Transformer  # noqa: E402
 
 from vmap import config  # noqa: E402
+from vmap.output.labels import credit_lines, label_point, placement  # noqa: E402
 from vmap.territory import units as un  # noqa: E402
 
 PALETTE = ["#f6d7a7", "#cfe6c1", "#c6dbf0", "#f2c5cf", "#e0d4ef", "#f9f1b3"]
@@ -27,12 +29,19 @@ NEIGHBOURS = ["PRT", "FRA", "AND", "MAR", "DZA", "GIB", "SAH"]
 CANARIAS = ("35", "38")
 TITLE = "El videoclip más visto en YouTube rodado en cada provincia e isla"
 LEGEND = "† Rodado solo en parte allí o en una comarca compartida"
-# initial label offsets (km) for units whose label goes outside, before adjustText tidies them up
-OFFSETS = {"07-MEN": (70, 70), "07-MAL": (120, -85), "07-IBI": (-20, 95), "07-FOR": (95, -60),
-           "51": (70, -75), "52": (90, -45),
-           "38-TFE": (0, 60), "38-LPA": (-10, 70), "38-GOM": (-30, -60), "38-HIE": (0, -55),
-           "35-GCA": (0, -60), "35-LAN": (60, 0), "35-FUE": (65, -20), "35-GRA": (40, 45)}
-OUTSIDE = set(OFFSETS)          # only islands, Ceuta and Melilla are labelled outside their unit
+# Canary Islands inset: positions (lat, lon, direction) of every label, all with a line (the inset is small)
+CANARY_LABELS = {
+    "38-LPA": (29.15, -17.95, "top"),     # La Palma
+    "38-HIE": (27.50, -18.00, "bottom"),  # El Hierro
+    "38-GOM": (27.80, -17.25, "bottom"),  # La Gomera
+    "38-TFE": (28.75, -16.55, "top"),     # Tenerife
+    "35-GCA": (27.55, -15.60, "bottom"),  # Gran Canaria
+    "35-FUE": (28.10, -13.70, "right"),   # Fuerteventura
+    "35-LAN": (29.45, -13.75, "top"),     # Lanzarote
+    "35-GRA": (29.25, -13.35, "right"),   # La Graciosa
+}
+ALIGN = {"center": (0.5, 0.5), "top": (0.5, 0.0), "bottom": (0.5, 1.0), "left": (1.0, 0.5), "right": (0.0, 0.5)}
+LINE = dict(arrowstyle="-", color="#333", lw=0.7, shrinkA=0, shrinkB=0)
 
 
 def unit_colors(units: gpd.GeoDataFrame) -> dict[str, str]:
@@ -48,44 +57,55 @@ def unit_colors(units: gpd.GeoDataFrame) -> dict[str, str]:
     return {u: PALETTE[c] for u, c in col.items()}
 
 
-def label_text(w) -> str:
-    """'Artist – Song' plus marks, wrapped; '' for units without data."""
-    if not w.get("has_data"):
-        return ""
-    mark = f" {w['mark']}" if isinstance(w.get("mark"), str) and w["mark"] else ""
-    return textwrap.fill(f"{w['artist_display']} – {w['song_display']}{mark}", 20)
+def _label_box(w, fs: float, align: str) -> VPacker:
+    """Artist in bold, the song (+ mark) on the next line; 'Sin datos' in grey italics."""
+    artist, song = credit_lines(w)
+    props = dict(fontsize=fs, color="#1d1d1d", linespacing=1.05, multialignment=align)
+    if not artist:
+        parts = [TextArea("Sin datos", textprops={**props, "fontsize": fs * 0.9, "color": "#777",
+                                                   "style": "italic"})]
+    else:
+        parts = [TextArea(artist, textprops={**props, "weight": "bold"}), TextArea(song, textprops=props)]
+        if isinstance(w.get("youtube_url"), str):                 # in the SVG the label links to the video
+            for t in parts:
+                t._text.set_url(w["youtube_url"])
+    return VPacker(children=parts, align=align, pad=0, sep=1)
 
 
-def label_point(geom):
-    """A point inside the largest part of the unit (never on an islet or in the sea)."""
-    parts = list(getattr(geom, "geoms", [geom]))
-    return max(parts, key=lambda g: g.area).representative_point()
-
-
-def _labels(ax, gdf: gpd.GeoDataFrame, fs: float):
-    from adjustText import adjust_text
-
-    texts, tx, ty, outside = [], [], [], []
+def _labels(ax, gdf: gpd.GeoDataFrame, fs: float, crs: int, table: dict | None = None) -> list:
+    """Place every label (fixed positions, see output/labels.py); returns [(unit name, artist)]."""
+    to_xy = Transformer.from_crs(4326, crs, always_xy=True).transform
+    out = []
     for _, w in gdf.iterrows():
         pt = label_point(w.geometry)
-        dx, dy = OFFSETS.get(w["unit_id"], (0, 0))
-        s = label_text(w)
-        t = ax.text(pt.x + dx * 1000, pt.y + dy * 1000, s or "Sin datos", fontsize=fs if s else fs * 0.9,
-                    ha="center", va="center", weight="bold" if s else "normal", color="#1d1d1d" if s else "#777",
-                    style="normal" if s else "italic", zorder=6, linespacing=1.05)
-        if s and isinstance(w.get("youtube_url"), str):
-            t.set_url(w["youtube_url"])
-        texts.append(t)
-        tx.append(pt.x)
-        ty.append(pt.y)
-        outside.append(w["unit_id"] in OUTSIDE)
-    # gentle forces: labels stay near their point (inside the unit); only crowded ones move a little
-    adjust_text(texts, target_x=tx, target_y=ty, ax=ax, expand=(1.03, 1.1), min_arrow_len=12,
-                force_text=(0.05, 0.1), force_pull=(0.05, 0.05), time_lim=20,
-                arrowprops=dict(arrowstyle="-", color="#333", lw=0.7, shrinkA=2, shrinkB=0))
-    for t, x, y, out in zip(texts, tx, ty, outside):
-        if out:                                                  # label outside its unit: dot on the place
-            ax.plot([x], [y], "o", ms=2.2, color="#333", zorder=7)
+        if table is not None:
+            lat, lon, direction = table[w["unit_id"]]
+            pl = {"at": (lat, lon), "dir": direction, "line": True}
+        else:
+            pl = placement(w["unit_id"])
+        xy = (pt.x, pt.y)
+        if pl:
+            xybox, direction, line = to_xy(pl["at"][1], pl["at"][0]), pl["dir"], pl["line"]
+        else:
+            xybox, direction, line = xy, "center", False
+        align = {"left": "right", "right": "left"}.get(direction, "center")
+        ab = AnnotationBbox(_label_box(w, fs, align), xy, xybox=xybox, xycoords="data", boxcoords="data",
+                            box_alignment=ALIGN[direction], frameon=False, pad=0, zorder=6,
+                            arrowprops=LINE if line else None)
+        ax.add_artist(ab)
+        if line:                                                   # dot on the unit
+            ax.plot([pt.x], [pt.y], "o", ms=2.2, color="#333", zorder=7)
+        out.append((w["name"], ab))
+    return out
+
+
+def overlaps(fig, labels: list) -> list[str]:
+    """Pairs of labels whose boxes overlap in the rendered figure."""
+    fig.canvas.draw()
+    r = fig.canvas.get_renderer()
+    boxes = [(n, ab.offsetbox.get_window_extent(r)) for n, ab in labels]
+    return [f"{a} × {b}" for i, (a, ba) in enumerate(boxes) for b, bb in boxes[i + 1:]
+            if ba.overlaps(bb) and min(ba.x1, bb.x1) - max(ba.x0, bb.x0) > 1 and min(ba.y1, bb.y1) - max(ba.y0, bb.y0) > 1]
 
 
 def plot(winners: pd.DataFrame, out_dir=config.PROCESSED) -> dict:
@@ -103,7 +123,7 @@ def plot(winners: pd.DataFrame, out_dir=config.PROCESSED) -> dict:
     main = u[~u["unit_id"].str.startswith(CANARIAS)].to_crs(25830)
     xmin, ymin, xmax, ymax = main.total_bounds
     ax.set_xlim(xmin - 470e3, xmax + 160e3)
-    ax.set_ylim(ymin - 50e3, ymax + 70e3)
+    ax.set_ylim(ymin - 50e3, ymax + 110e3)
     ne.to_crs(25830).clip((xmin - 900e3, ymin - 400e3, xmax + 600e3, ymax + 400e3)).plot(
         ax=ax, color=LAND, edgecolor="#b8ab8f", lw=0.5)
     main.plot(ax=ax, color=main["fill"], edgecolor=EDGE, lw=0.45)
@@ -113,7 +133,7 @@ def plot(winners: pd.DataFrame, out_dir=config.PROCESSED) -> dict:
     ax.set_ylabel("")
     for s in ax.spines.values():
         s.set_visible(False)
-    _labels(ax, main, fs=6.6)
+    labels = _labels(ax, main, fs=6.6, crs=25830)
 
     ins = fig.add_axes((0.012, 0.085, 0.27, 0.19))
     ins.set_facecolor(SEA)
@@ -130,7 +150,7 @@ def plot(winners: pd.DataFrame, out_dir=config.PROCESSED) -> dict:
         s.set_edgecolor("#555")
         s.set_linewidth(0.8)
     ins.text(0.02, 0.97, "Canarias", transform=ins.transAxes, fontsize=8, va="top", style="italic", color="#444")
-    _labels(ins, can, fs=6.2)
+    inset_labels = _labels(ins, can, fs=6.2, crs=32628, table=CANARY_LABELS)
 
     snap = sorted({str(s)[:10] for s in winners["views_snapshot_date"].dropna()})
     date = snap[-1] if snap else "—"
@@ -138,9 +158,10 @@ def plot(winners: pd.DataFrame, out_dir=config.PROCESSED) -> dict:
     fig.text(0.5, 0.935, "Entre los videoclips con lugar de rodaje documentado. Reproducciones a "
              f"{date}.", ha="center", va="center", fontsize=10, color="#444")
     fig.text(0.5, 0.05, LEGEND, ha="center", fontsize=9, color="#333")
-    fig.text(0.5, 0.025, f"Reproducciones: YouTube (viewCount), {date} · Rodaje: prensa, Wikipedia, Wikidata · "
+    fig.text(0.5, 0.025, f"Reproducciones: YouTube (viewCount), {date} · Rodaje: prensa, Wikipedia, Wikidata, revisión manual · "
              "Límites: IGN-CNIG, Natural Earth · Condiciones de YouTube: https://www.youtube.com/t/terms",
              ha="center", fontsize=8, color="#555")
+    clashes = overlaps(fig, labels) + overlaps(fig, inset_labels)
     out_dir.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_dir / "mapa.svg")
     fig.savefig(out_dir / "mapa.png", dpi=128)
@@ -153,7 +174,7 @@ def plot(winners: pd.DataFrame, out_dir=config.PROCESSED) -> dict:
     gj = gj[[c for c in keep if c in gj.columns]]
     (out_dir / "results.geojson").write_text(gj.to_json(na="null", drop_id=True), encoding="utf-8")
     return {"svg": "mapa.svg", "png": "mapa.png", "geojson": "results.geojson", "snapshot": date,
-            "colours_used": len(set(colors.values()))}
+            "colours_used": len(set(colors.values())), "label_overlaps": clashes or "none"}
 
 
 def run() -> dict:
