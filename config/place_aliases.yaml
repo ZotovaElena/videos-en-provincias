@@ -1,0 +1,12 @@
+# Extra name forms for municipalities, keyed by INE code (the IGN name is always included).
+# Used to build search queries and, later, to resolve place mentions.
+"46250": [Valencia]            # València
+"15030": [La Coruña]           # A Coruña
+"17079": [Gerona]              # Girona
+"25120": [Lérida]              # Lleida
+"32054": [Orense]              # Ourense
+"12040": [Castellón, Castellón de la Plana]   # Castelló de la Plana
+"07040": [Palma de Mallorca]   # Palma
+"01059": [Vitoria, Gasteiz]    # Vitoria-Gasteiz
+"31201": [Pamplona, Iruña]     # Pamplona/Iruña
+"15078": [Santiago de Compostela]

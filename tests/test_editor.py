@@ -128,3 +128,10 @@ def test_snippet_centred_on_place():
     s = editor.snippet_around(text, ["Desierto de Tabernas"], 40)
     assert s["hit"] == "Desierto de Tabernas" and s["pre"].startswith("…") and s["post"].endswith("…")
     assert "Frigiliana" in s["pre"]
+
+
+def test_text_without_source_is_an_observation():
+    ev, err = manual.row_to_evidence({"artist": "Ultraligera", "song_title": "Europa", "location": "Madrid",
+                                      "youtube_id": "dQw4w9WgXcQ", "snippet": "Se ven las calles de Madrid."})
+    assert err is None and ev.extractor == "manual:observation"
+    assert ev.evidence_text == "Se ven las calles de Madrid."

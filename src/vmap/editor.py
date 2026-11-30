@@ -203,9 +203,10 @@ pre{white-space:pre-wrap;background:#111;color:#ddd;padding:12px;border-radius:6
 <label>Lugar(es) de rodaje <span class="hint">— municipio, isla o lugar; varios separados por «;»</span></label>
 <input name="location" list="places" required>
 <label>Vídeo de YouTube <span class="hint">— enlace o ID del videoclip oficial</span></label><input name="youtube_id" placeholder="https://www.youtube.com/watch?v=...">
-<label>Fuente <span class="hint">— artículo u otra página (opcional si es tu propia observación)</span></label><input name="source_url" placeholder="https://...">
-<label>Frase de la fuente <span class="hint">— copia literal donde aparece el lugar (si hay fuente)</span></label><textarea name="snippet" rows="2"></textarea>
-<label>Nota / observación propia <span class="hint">— p. ej. «se ven las calles de Madrid» (si no hay frase de fuente)</span></label><textarea name="note" rows="2"></textarea>
+<label>Qué has visto / nota <span class="hint">— p. ej. «se ven las calles de Madrid». Basta con esto y el enlace del vídeo.</span></label><textarea name="note" rows="2"></textarea>
+<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Tengo además una fuente escrita (opcional)</summary>
+<label>Enlace de la fuente <span class="hint">— artículo u otra página</span></label><input name="source_url" placeholder="https://...">
+<label>Frase de la fuente <span class="hint">— copia literal donde aparece el lugar</span></label><textarea name="snippet" rows="2"></textarea></details>
 <label style="font-weight:400"><input type="checkbox" name="partial" style="width:auto"> Rodado solo en parte allí</label>
 <div id="addmsg" class="msg"></div><button type="submit">Guardar</button>
 <datalist id="places"></datalist></form>

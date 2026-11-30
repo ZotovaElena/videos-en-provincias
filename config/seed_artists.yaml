@@ -1,0 +1,115 @@
+# Top-down seed: artists whose official channels are scanned for high-view music videos.
+# Edit freely. Each entry is either a plain name (resolved through Wikidata search to an item
+# with a YouTube channel ID, P2397) or a mapping to pin the resolution:
+#   - {name: Vega, qid: Q123}                       # pin the Wikidata item
+#   - {name: Some Artist, channel_ids: [UCxxxx]}    # skip Wikidata, use these channels
+# Check data/interim/seed_channels.csv after `vmap seed` for wrong resolutions.
+
+# Artists are also collected automatically from these Wikipedia lists
+# (performers of the listed songs and the uploaders, via Wikidata).
+wikipedia_lists:
+  - {lang: en, title: List of most-viewed YouTube videos}
+
+artists:
+  # artists on the reference map (33568.jpg)
+  - Vega
+  - Enrique Iglesias
+  - Alejandro Sanz
+  - Cosmética
+  - Siloé
+  - Rodrigo Tapari
+  - Mariah Carey
+  - Jermaine Dupri
+  - La Oreja de Van Gogh
+  - Geraldine
+  - Malú
+  - Cacia
+  - Íñigo Quintero
+  - Cavano
+  - Violadores del Verso
+  - Pablo Alborán
+  - Ed Sheeran
+  - Jennie
+  - Shakira
+  - Maluma
+  - C. Tangana
+  - Marta Sánchez
+  - Rosa López
+  - Guitarricadelafuente
+  - Travis Scott
+  - Sweet California
+  - James Blunt
+  - Despistaos
+  - Romeo Santos
+  - Whisky Caravan
+  - Vetusta Morla
+  - New Hope Club
+  - David Guetta
+  - Bebe Rexha
+  - Katy Perry
+  - Rosalía
+  - Rozalén
+  - María Metidieri
+  - India Martínez
+  - Manu Tenorio
+  - Quevedo
+  - Ana Mena
+  - Spandau Ballet
+  - Lola Índigo
+  - Dellafuente
+  - The Chemical Brothers
+  - Depeche Mode
+  - Nazaret Compaz
+  - Pablo López
+  - Elvis Crespo
+  - Karol G
+  - Within Temptation
+  - Samuel Bento
+  - Brian May
+  # other Spanish, Latin and international artists
+  - Aitana
+  - Bad Gyal
+  - Bizarrap
+  - David Bisbal
+  - Estopa
+  - Melendi
+  - Morat
+  - Rels B
+  - Saiko
+  - Sebastián Yatra
+  - Ozuna
+  - Juanes
+  - Camilo
+  - Manuel Turizo
+  - Myke Towers
+  - Bad Bunny
+  - J Balvin
+  - Daddy Yankee
+  - Luis Fonsi
+  - Nicky Jam
+  - Becky G
+  - Natti Natasha
+  - Anitta
+  - Rauw Alejandro
+  - Feid
+  - Tini
+  - Danna Paola
+  - Carlos Vives
+  - Prince Royce
+  - Gente de Zona
+  - Marc Anthony
+  - Jennifer Lopez
+  - Pitbull
+  - Evanescence
+  - Dua Lipa
+  - Coldplay
+  - Calvin Harris
+  - Imagine Dragons
+
+# Automatic expansion: Spanish musicians (citizenship P27 = Spain, music occupation) and Spanish
+# bands (country of origin P495 = Spain) that have a YouTube channel ID (P2397) on Wikidata.
+# Their channels are scanned after the ones above, biggest (by subscribers) first; channels below
+# min_subscribers are skipped. When the daily YouTube budget runs out, the rest is left for the next run.
+wikidata_expansion:
+  enabled: true
+  min_subscribers: 100000

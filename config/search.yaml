@@ -1,0 +1,51 @@
+wikidata:
+  endpoint: https://query.wikidata.org/sparql
+  # P31 classes of the item that carries P915 (filming location)
+  classes:
+    Q193977: music video
+    Q7366: song
+    Q134556: single
+    Q105543609: musical work/composition
+    Q2188189: musical work
+
+wikipedia:
+  langs: [es, en]
+  max_results_per_query: 3000     # CirrusSearch cannot page beyond 10000
+  queries:
+    es:
+      - '"videoclip" "rodado en"'
+      - '"videoclip" "se rodó en"'
+      - '"videoclip" "grabado en"'
+      - '"videoclip" "se grabó en"'
+      - '"vídeo musical" "rodado en"'
+      - '"video musical" "grabado en"'
+      - '"videoclip" "filmado en"'
+    en:
+      - '"music video" "filmed in" Spain'
+      - '"music video" "shot in" Spain'
+      - '"music video" Spain "was filmed"'
+      - '"music video" "filmed in" Madrid'
+      - '"music video" "filmed in" Barcelona'
+  # sections kept whole
+  section_heading_regex: '(?i)^(video\s*clip|videoclip|v[íi]deo(\s+musical)?|music\s+video|videos?|videoclips?|promotional\s+video)\b'
+  # outside those sections, only paragraphs matching this are kept
+  video_keyword_regex: '(?i)\b(video\s*clip|videoclip|v[íi]deo\s+musical|music\s+video|clip\s+musical)'
+  max_paragraph_chars: 1500
+
+press:
+  provider: serper             # serper | tavily | brave; overridden by SEARCH_PROVIDER in .env
+  max_queries_per_day: 300     # real (non-cached) queries per day
+  max_queries_total: 2400      # lifetime cap: Serper's one-time free credit is 2,500 queries
+  results_per_query: 10        # Serper: 10 results = 1 credit
+  # {lugar} is replaced by each name variant of the municipality.
+  # scope: capital = province capitals; town = capitals + population >= min_population; all = every municipality
+  templates:
+    - {q: 'videoclip rodado en {lugar}', scope: all}
+    - {q: 'graba su videoclip en {lugar}', scope: town}
+    - {q: 'rodaje videoclip {lugar}', scope: town}
+    - {q: 'music video filmed in {lugar} Spain', scope: capital}
+  min_population: 20000
+  # result URLs never fetched (video platforms, social networks, IMDb)
+  skip_domains: [youtube.com, youtu.be, imdb.com, instagram.com, facebook.com, tiktok.com, x.com,
+                 twitter.com, spotify.com, music.apple.com, pinterest.com, linkedin.com]
+  context_chars: 500

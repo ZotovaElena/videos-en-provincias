@@ -72,13 +72,21 @@ def record_rows(ev, ids, method, clip, geo: GeoResolver, ctx: set[str]) -> list[
     rows = []
     for p in ev.places:
         res = geo.resolve(p, ctx)
-        reasons = list(p.get("ambiguous") or []) + res["reasons"]
-        if (p.get("confidence") or 0) < CONFIDENT:
-            reasons.append("low_confidence")
-        if method == "unlinked":
-            reasons.append("no_clip")
-        elif method not in STRONG and method != "text_only":
-            reasons.append(f"link_{method}")
+        if ev.source_type == "manual":
+            # human-accepted: only a place that cannot be put on the map keeps it from being confirmed
+            reasons = [r for r in res["reasons"] if r in ("not_geocoded", "outside_spain", "region_level",
+                                                          "island_province_level", "several_municipalities",
+                                                          "no_coordinates")]
+            if method == "unlinked":
+                reasons.append("no_clip")
+        else:
+            reasons = list(p.get("ambiguous") or []) + res["reasons"]
+            if (p.get("confidence") or 0) < CONFIDENT:
+                reasons.append("low_confidence")
+            if method == "unlinked":
+                reasons.append("no_clip")
+            elif method not in STRONG and method != "text_only":
+                reasons.append(f"link_{method}")
         reasons = list(dict.fromkeys(reasons))
         status = "rejected" if REJECT & set(reasons) else ("probable" if reasons else "confirmed")
         for unit in res["unit_ids"] or [None]:
@@ -122,7 +130,9 @@ def aggregate(ev_rows: pd.DataFrame, refs: list[str]) -> pd.DataFrame:
 def clip_table(ev_rows: pd.DataFrame, linker: Linker) -> pd.DataFrame:
     rows = []
     for clip, g in ev_rows.dropna(subset=["clip_id"]).groupby("clip_id"):
-        ids = sorted({y for s in g["youtube_ids"] for y in s.split() if y})
+        all_ids = sorted({y for s in g["youtube_ids"].fillna("") for y in str(s).split() if y})
+        ids = [y for y in all_ids if y in linker.top.index]
+        manual_ids = [y for y in all_ids if y not in linker.top.index]
         top = linker.top.loc[ids].sort_values("view_count", ascending=False) if ids else None
         rows.append({
             "clip_id": clip, "artist": g["artist"].iloc[0], "song_title": g["song_title"].iloc[0],
@@ -131,6 +141,7 @@ def clip_table(ev_rows: pd.DataFrame, linker: Linker) -> pd.DataFrame:
             "channel_title": top["channel_title"].iloc[0] if ids else None,
             "view_count": int(top["view_count"].iloc[0]) if ids else None,
             "views_snapshot_date": top["views_snapshot_date"].iloc[0] if ids else None,
+            "manual_youtube_id": manual_ids[0] if manual_ids else None,
             "link_methods": " ".join(sorted(set(g["link_method"]))), "n_records": g["evidence_id"].nunique(),
         })
     return pd.DataFrame(rows)

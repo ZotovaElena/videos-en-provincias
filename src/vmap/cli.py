@@ -217,6 +217,14 @@ def explore() -> None:
         typer.echo(f"{k:8s} {v}")
 
 
+@app.command()
+def edit(port: int = typer.Option(8765, help="Local port.")) -> None:
+    """Local review editor (accept / reject / force, add videos, rebuild) → http://127.0.0.1:PORT."""
+    from vmap import editor
+
+    editor.serve(port)
+
+
 @app.command("gold-sample")
 def gold_sample(n: int = typer.Option(60, help="Passages to sample."),
                 force: bool = typer.Option(False, help="Overwrite an existing to-do file.")) -> None:

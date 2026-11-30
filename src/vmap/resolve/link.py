@@ -22,7 +22,7 @@ from vmap.extract.schema import Evidence
 from vmap.resolve import clips as cl
 
 TITLE_MIN = 90
-STRONG = {"youtube_id", "article_url", "artist_title"}
+STRONG = {"youtube_id", "article_url", "artist_title", "manual"}
 
 
 def clip_id(artist: str, title: str, label_note: str = "") -> str:
@@ -54,6 +54,10 @@ class Linker:
 
     def link(self, ev: Evidence) -> tuple[list[str], str]:
         """(candidate YouTube IDs, method). Empty list with method text_only / unlinked otherwise."""
+        if ev.source_type == "manual":
+            ids = [y for y in ev.youtube_ids if y in self.top.index]
+            if ids or ev.youtube_ids:
+                return (ids or list(ev.youtube_ids)), "manual"
         ids = [y for y in ev.youtube_ids if y in self.top.index]
         t = cl.norm_title(ev.song_title)
         if t:      # the page names its song: other songs' videos linked from the page do not count
@@ -95,8 +99,9 @@ class Linker:
 
     def clip_for(self, ev: Evidence, ids: list[str]) -> dict:
         """Clip identity: from the most-viewed linked video, else from the record itself."""
-        if ids:
-            v = self.top.loc[ids].sort_values("view_count", ascending=False).iloc[0]
+        known = [y for y in ids if y in self.top.index]
+        if known and not (ev.source_type == "manual" and ev.song_title and ev.artist):
+            v = self.top.loc[known].sort_values("view_count", ascending=False).iloc[0]
             artist, song = v["artist"], v["song"]
         else:
             artist, song = ev.artist, ev.song_title
