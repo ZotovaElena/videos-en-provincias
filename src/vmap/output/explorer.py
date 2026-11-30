@@ -107,10 +107,10 @@ h1{font-size:24px;line-height:1.15;margin:0;letter-spacing:-0.01em;text-wrap:bal
 .ctl label{white-space:nowrap} select{font:inherit}
 table{border-collapse:collapse;width:100%;font-size:13px} td,th{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
 th{font-size:12px;color:var(--muted);font-weight:600} td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-a{color:var(--accent)} .song{font-weight:600} .muted{color:var(--muted);font-size:12px}
+a{color:var(--accent)} .song b,.leaflet-popup-content b{font-weight:700} .muted{color:var(--muted);font-size:12px}
 .ev a{font-size:11px;margin-right:6px}
 .lbl{background:transparent;border:0;box-shadow:none;font-size:12.5px;font-weight:500;color:#1a1a1a;text-align:center;
-text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:normal;width:150px;line-height:1.2;padding:0;cursor:pointer}
+white-space:normal;width:150px;line-height:1.2;padding:0;cursor:pointer}
 .lbl::before{display:none} .lbl b{font-weight:800} .lbl .n{font-size:15px;font-weight:700}
 footer{font-size:11px;color:var(--muted);margin-top:16px;border-top:1px solid var(--line);padding-top:8px}
 button{font:inherit;font-size:12px}
@@ -148,7 +148,10 @@ const fmt = n => n == null ? "—" : n.toLocaleString("es-ES");
 const safe = u => (typeof u === "string" && /^https?:\/\//.test(u)) ? u : null;
 function el(tag, attrs, ...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v!=null)e.setAttribute(k,v)}
  for(const k of kids){if(k==null)continue;e.append(k instanceof Node?k:document.createTextNode(String(k)))}return e}
-function a(href, text, title){const u=safe(href);return u?el("a",{href:u,target:"_blank",rel:"noopener",title:title||null},text):document.createTextNode(text)}
+function a(href, text, title){const u=safe(href);return u?el("a",{href:u,target:"_blank",rel:"noopener",title:title||null},text):(text instanceof Node?text:document.createTextNode(text))}
+// "Artist Song" with the artist in bold (no dash); on map labels the song goes on its own line
+function credit(x, lines){const f=document.createDocumentFragment();
+ if(x.a){f.append(el("b",{},x.a), lines?el("br",{}):" ")} f.append(x.s||"?"); return f}
 
 const byUnit = {}; for (const c of DATA.clips) (byUnit[c.u] ||= []).push(c);
 const clipKey = c => c.u + "|" + c.c; const clipIndex = {}; for (const c of DATA.clips) clipIndex[clipKey(c)] = c;
@@ -187,7 +190,7 @@ function refreshUnits(){
     const p = l.feature.properties; l.setStyle(styleUnit(l.feature));
     let node;
     if (state.mode === "top") {
-      node = p.win ? el("div", {}, p.win.a ? el("b", {}, p.win.a) : "", p.win.a ? " – " : "", p.win.s || "", marks(p.win.m))
+      node = p.win ? el("div", {}, credit(p.win, true), marks(p.win.m))
                    : el("div", {style:"color:#888;font-weight:400;font-style:italic"}, "Sin datos");
     } else {
       const n = (byUnit[p.id]||[]).filter(passes).length;
@@ -211,7 +214,7 @@ function refreshPlaces(){
 function placePopup(p, cl){
   const box = el("div", {style:"max-width:280px"}, el("b", {}, p.n || ""), el("div", {class:"muted"}, cl.length + " videoclip(s)"));
   for (const c of sortClips(cl)) box.append(el("div", {},
-    a(c.url, (c.a ? c.a + " – " : "") + (c.s || "?")), marks(c.m), " · ", fmt(c.v)));
+    a(c.url, credit(c)), marks(c.m), " · ", fmt(c.v)));
   return box;
 }
 
@@ -221,7 +224,7 @@ function showUnit(id){
   const list = sortClips((byUnit[id]||[]).filter(passes));
   const d = $("#detail"); d.replaceChildren(); d.scrollTop = 0;
   d.append(el("h2", {}, f.name));
-  if (f.win) d.append(el("div", {}, "Ganador: ", el("span", {class:"song"}, a(f.win.url, (f.win.a ? f.win.a + " – " : "") + (f.win.s || ""))), marks(f.win.m),
+  if (f.win) d.append(el("div", {}, "Ganador: ", el("span", {class:"song"}, a(f.win.url, credit(f.win))), marks(f.win.m),
                          el("span", {class:"muted"}, " · " + fmt(f.win.v) + " reproducciones")));
   else d.append(el("div", {class:"muted"}, "Sin datos confirmados."));
   if (!list.length){ d.append(el("p", {class:"muted"}, "Ningún videoclip con estos filtros.")); return; }
@@ -230,7 +233,7 @@ function showUnit(id){
     const ev = el("div", {class:"ev"});
     for (const e of c.ev.slice(0, 4)) { const x = DATA.evidence[e]; if (x) ev.append(a(x.url, x.dom, x.txt)); }
     t.append(el("tr", {},
-      el("td", {}, el("div", {class:"song"}, a(c.url, (c.a ? c.a + " – " : "") + (c.s || "?")), marks(c.m)),
+      el("td", {}, el("div", {class:"song"}, a(c.url, credit(c)), marks(c.m)),
          c.url ? null : el("div", {class:"muted"}, "sin vídeo oficial encontrado")),
       el("td", {}, c.p || ""), el("td", {class:"v"}, fmt(c.v)), el("td", {}, ev)));
   }
