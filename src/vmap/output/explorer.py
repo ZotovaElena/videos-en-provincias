@@ -109,9 +109,9 @@ table{border-collapse:collapse;width:100%;font-size:13px} td,th{padding:5px 4px;
 th{font-size:12px;color:var(--muted);font-weight:600} td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 a{color:var(--accent)} .song{font-weight:600} .muted{color:var(--muted);font-size:12px}
 .ev a{font-size:11px;margin-right:6px}
-.lbl{background:transparent;border:0;box-shadow:none;font-size:10.5px;font-weight:600;color:#222;text-align:center;
-text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:normal;width:120px;line-height:1.15;padding:0;cursor:pointer}
-.lbl::before{display:none} .lbl .n{font-size:13px}
+.lbl{background:transparent;border:0;box-shadow:none;font-size:12.5px;font-weight:500;color:#1a1a1a;text-align:center;
+text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:normal;width:150px;line-height:1.2;padding:0;cursor:pointer}
+.lbl::before{display:none} .lbl b{font-weight:800} .lbl .n{font-size:15px;font-weight:700}
 footer{font-size:11px;color:var(--muted);margin-top:16px;border-top:1px solid var(--line);padding-top:8px}
 button{font:inherit;font-size:12px}
 .legend{flex:none;font-size:12px;color:var(--muted);margin:0 0 8px;display:flex;flex-wrap:wrap;gap:2px 14px}
@@ -187,7 +187,7 @@ function refreshUnits(){
     const p = l.feature.properties; l.setStyle(styleUnit(l.feature));
     let node;
     if (state.mode === "top") {
-      node = p.win ? el("div", {}, (p.win.a ? p.win.a + " – " : "") + (p.win.s || ""), marks(p.win.m))
+      node = p.win ? el("div", {}, p.win.a ? el("b", {}, p.win.a) : "", p.win.a ? " – " : "", p.win.s || "", marks(p.win.m))
                    : el("div", {style:"color:#888;font-weight:400;font-style:italic"}, "Sin datos");
     } else {
       const n = (byUnit[p.id]||[]).filter(passes).length;
