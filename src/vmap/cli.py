@@ -219,6 +219,20 @@ def explore() -> None:
 
 
 @app.command()
+def publish(dest: str = typer.Argument("site", help="Folder of the site repository (its own git repo).")) -> None:
+    """Copy explorer.html (as index.html) and mapa.png into a GitHub Pages folder; refuses stale view counts."""
+    from vmap.output import publish as pb
+
+    try:
+        res = pb.publish(dest)
+    except (FileNotFoundError, ValueError) as e:
+        typer.echo(f"NOT PUBLISHED: {e}")
+        raise typer.Exit(1)
+    for k, v in res.items():
+        typer.echo(f"{k:15s} {v}")
+
+
+@app.command()
 def rebuild(plot: bool = typer.Option(True, help="Also redraw the static map.")) -> None:
     """After manual changes: manual → extract → resolve → youtube (no new searches) → rank → review → explore
     [→ plot]. Used by the editor's «Reconstruir» button."""

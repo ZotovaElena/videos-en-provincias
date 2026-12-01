@@ -1,0 +1,60 @@
+"""Copy the public page into a GitHub Pages folder (a clone of the site repository).
+
+    DEST/index.html   the explorer (data/processed/explorer.html)
+    DEST/mapa.png     the static map
+    DEST/.nojekyll    serve the files as they are
+    DEST/README.md    written once if missing; never overwritten
+
+YouTube Developer Policies: statistics may not be shown for more than 30 days, so publishing is refused
+when the view counts are older than MAX_AGE_DAYS; refresh them first (`vmap youtube` or `vmap rebuild`).
+"""
+from __future__ import annotations
+
+import re
+import shutil
+from datetime import date
+from pathlib import Path
+
+from vmap import config
+
+MAX_AGE_DAYS = 29
+README = """# Music videos filmed in each Spanish province and island
+
+Interactive map: the most viewed official music video with a documented filming location in each
+of Spain's 61 provinces and islands, and every documented video per province and town.
+
+- Open the map: `index.html` (published with GitHub Pages).
+- View counts: YouTube Data API `viewCount` at the date shown on the page, refreshed at least every
+  30 days. [YouTube Terms of Service](https://www.youtube.com/t/terms).
+- Filming locations: press articles, Wikipedia, Wikidata and manual review; each video links to its sources.
+- Boundaries: IGN-CNIG (CC BY 4.0), Natural Earth. Places: © OpenStreetMap contributors (ODbL).
+
+"Most viewed" means most viewed among videos whose filming location is documented; some may be missing.
+"""
+
+
+def snapshot_date(page: str) -> date:
+    m = re.search(r'"snapshot":\s*"(\d{4}-\d{2}-\d{2})', page)
+    if not m:
+        raise ValueError("no snapshot date found in explorer.html; run `vmap explore` first")
+    return date.fromisoformat(m.group(1))
+
+
+def publish(dest: Path, today: date | None = None) -> dict:
+    dest = Path(dest)
+    if not dest.is_dir():
+        raise FileNotFoundError(f"{dest} is not a folder: clone the site repository there first")
+    src = config.PROCESSED / "explorer.html"
+    page = src.read_text(encoding="utf-8")
+    snap = snapshot_date(page)
+    age = ((today or date.today()) - snap).days
+    if age > MAX_AGE_DAYS:
+        raise ValueError(f"view counts are {age} days old (snapshot {snap}); refresh them first: vmap rebuild")
+    shutil.copyfile(src, dest / "index.html")
+    shutil.copyfile(config.PROCESSED / "mapa.png", dest / "mapa.png")
+    (dest / ".nojekyll").touch()
+    wrote_readme = not (dest / "README.md").exists()
+    if wrote_readme:
+        (dest / "README.md").write_text(README, encoding="utf-8")
+    return {"dest": str(dest), "snapshot": str(snap), "age_days": age, "readme_written": wrote_readme,
+            "files": sorted(p.name for p in dest.iterdir() if p.name != ".git")}

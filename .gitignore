@@ -11,3 +11,6 @@ docs/
 AGENTS.md
 Plan_000.md
 spain_music_video_locations_coding_agent_instructions.md
+
+# the public site: its own git repo (gwenywere/music-video-provinces), filled by `vmap publish`
+site/
