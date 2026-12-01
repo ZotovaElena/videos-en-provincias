@@ -73,9 +73,9 @@ def build_data() -> dict:
                    "url": _str(wr["youtube_url"]), "v": _num(wr["view_count"]), "c": _str(wr["clip_id"])}
         props = {"id": r["unit_id"], "name": r["name"], "color": colors[r["unit_id"]], "win": win,
                  "lab": [round(lab[r["unit_id"]].y, 5), round(lab[r["unit_id"]].x, 5)]}
-        pl = placement(r["unit_id"])                        # hand-placed label (output/labels.py)
-        if pl:
-            props.update(co=list(pl["at"]), dir=pl["dir"], line=pl["line"])
+        hand = placement(r["unit_id"])                      # hand-placed label (output/labels.py)
+        if hand:
+            props.update(co=list(hand["at"]), dir=hand["dir"], line=hand["line"])
         feats.append({"type": "Feature", "geometry": r.geometry.__geo_interface__, "properties": props})
     ne = gpd.read_file(config.RAW / "naturalearth" / "ne_10m_admin_0_countries.shp")
     ne = ne[ne["ADM0_A3"].isin(NEIGHBOURS)].clip((-20, 26, 6, 45))
