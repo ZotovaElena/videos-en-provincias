@@ -102,8 +102,30 @@ border-left:1px solid var(--line);padding:14px 16px 8px}
 #side h1,.subtitle,.ctl,footer{flex:none}
 th{position:sticky;top:0;background:var(--panel);z-index:1}
 .leaflet-popup-content{max-height:320px;overflow-y:auto}
-@media (max-width:800px){html,body{overflow:auto}#app{flex-direction:column;height:auto}#map{height:55vh;flex:none}
-#side{width:100%;border-left:0;border-top:1px solid var(--line)}#detail{overflow:visible}}
+.grip,.chev{display:none}
+.mapbtn{background:#fff;border:0;border-bottom:1px solid #ccc;padding:5px 9px;font-size:12px;cursor:pointer;display:block;width:100%}
+.mapbtn:last-child{border-bottom:0}
+/* phone: full-screen map + bottom sheet (collapsed: the title only; a tap on a unit opens it on that unit) */
+@media (max-width:700px){
+:root{--peek:64px;--sheet:60dvh}
+html,body{overflow:hidden} #app{display:block;position:relative;height:100dvh}
+#map{position:absolute;top:0;left:0;right:0;bottom:var(--peek)}
+#side{position:absolute;left:0;right:0;bottom:0;z-index:1000;width:auto;display:block;height:var(--sheet);overflow-y:auto;
+ overscroll-behavior:contain;border-left:0;border-radius:14px 14px 0 0;box-shadow:0 -3px 14px rgba(0,0,0,.18);padding:0 14px 10px;
+ transform:translateY(calc(var(--sheet) - var(--peek)));transition:transform .25s ease}
+#side.open{transform:none}
+#sheethead{position:sticky;top:0;z-index:2;background:var(--panel);padding:6px 0 6px;cursor:pointer;display:flex;flex-direction:column}
+.grip{display:block;width:38px;height:4px;border-radius:2px;background:#ccc;margin:0 auto 6px}
+.chev{display:inline;color:var(--muted);font-size:13px;margin-left:6px}
+h1{font-size:19px} .subtitle{font-size:13px;margin:1px 0 0}
+#detail{overflow:visible}
+.ctl{gap:6px 12px;font-size:12px}
+.leaflet-tooltip.lbl{font-size:10.5px;width:96px;line-height:1.15} .leaflet-tooltip.lbl .n{font-size:12px}
+#detail table,#detail tbody,#detail tr,#detail td{display:block} #detail tr:first-child{display:none}
+#detail tr{border-bottom:1px solid var(--line);padding:6px 0} #detail td{border:0;padding:1px 0}
+#detail td.l,#detail td.v,#detail td.e{display:inline;margin-right:10px;font-size:12px}
+#detail td.v::after{content:" repr.";color:var(--muted)} #detail td.l{color:var(--muted)}
+}
 h1{font-size:24px;line-height:1.15;margin:0;letter-spacing:-0.01em;text-wrap:balance}
 .subtitle{font-size:15px;color:var(--muted);margin:2px 0 8px;text-wrap:balance} h2{font-size:16px;margin:14px 0 6px}
 .ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;margin:8px 0;padding:8px;background:#f6f6f6;border-radius:6px}
@@ -120,8 +142,9 @@ button{font:inherit;font-size:12px}
 .legend{flex:none;font-size:12px;color:var(--muted);margin:0 0 8px;display:flex;flex-wrap:wrap;gap:2px 14px}
 .legend b,.mk{color:#8a2be2;font-weight:700} .mk{cursor:help;margin-left:3px}
 </style></head><body><div id="app"><div id="map"></div><aside id="side">
-<h1>El videoclip más visto</h1>
-<p class="subtitle">rodado en cada provincia e isla</p>
+<div id="sheethead"><span class="grip"></span>
+<h1>El videoclip más visto<span class="chev" id="chev">▲</span></h1>
+<p class="subtitle">rodado en cada provincia e isla</p></div>
 <div class="ctl">
  <label><input type="radio" name="mode" value="top" checked> Top</label>
  <label><input type="radio" name="mode" value="all"> Todos</label>
@@ -134,7 +157,6 @@ button{font:inherit;font-size:12px}
   <label><input type="checkbox" class="src" value="wikipedia" checked> Wikipedia</label>
   <label><input type="checkbox" class="src" value="wikidata" checked> Wikidata</label>
   <label><input type="checkbox" class="src" value="manual" checked> manual</label></span>
- <button id="can">Canarias</button><button id="pen">Península</button>
 </div>
 <div class="legend">
  <span><b>†</b> Rodado solo en parte allí o en una zona compartida por varias provincias</span>
@@ -169,25 +191,52 @@ const MARK_TEXT = {"†": "Rodado solo en parte allí o en una zona compartida p
 function marks(m){const box=el("span",{});for(const ch of (m||""))box.append(el("span",{class:"mk",title:MARK_TEXT[ch]||null},ch));return box}
 const sortClips = l => l.slice().sort((x,y)=>(y.v??-1)-(x.v??-1));
 
+const phone = window.matchMedia("(max-width:700px)");
 const map = L.map("map", {zoomSnap:0.25, attributionControl:true});
 map.attributionControl.setPrefix(false);
 map.attributionControl.addAttribution("Límites: IGN-CNIG · Natural Earth · Lugares: © OpenStreetMap contributors");
 L.geoJSON(DATA.neighbours, {style:{color:"#b8ab8f",weight:0.6,fillColor:"#eee6d3",fillOpacity:1}, interactive:false}).addTo(map);
 const unitLayer = L.geoJSON(DATA.units, {style: styleUnit, onEachFeature: (f, layer) => {
-  layer.on("click", () => showUnit(f.properties.id));
+  layer.on("click", () => focusUnit(f.properties.id));
 }}).addTo(map);
 // labels sit on a point inside the largest part of each unit (not on an islet or in the sea); small or crowded
 // units have a callout: the label at a hand-picked point (output/labels.py), a thin line and a dot
-const labelLayer = L.layerGroup().addTo(map); const labels = {};
+const labelLayer = L.layerGroup().addTo(map); const labels = {}, callouts = {}, prio = {};
 for (const f of DATA.units.features){
   const p = f.properties, dir = p.dir || "center";
   if (p.co && p.line) {
-    L.polyline([p.lab, p.co], {color:"#555", weight:1, interactive:false}).addTo(labelLayer);
-    L.circleMarker(p.lab, {radius:2.5, color:"#555", weight:1, fillColor:"#555", fillOpacity:1, interactive:false}).addTo(labelLayer);
+    callouts[p.id] = [L.polyline([p.lab, p.co], {color:"#555", weight:1, interactive:false}).addTo(labelLayer),
+      L.circleMarker(p.lab, {radius:2.5, color:"#555", weight:1, fillColor:"#555", fillOpacity:1, interactive:false}).addTo(labelLayer)];
   }
   const t = L.tooltip({permanent:true, direction:dir, className:"lbl lbl-" + dir, interactive:true})
     .setLatLng(p.co || p.lab).setContent("");
-  t.on("click", () => showUnit(p.id)); labels[p.id] = t; labelLayer.addLayer(t);
+  t.on("click", () => focusUnit(p.id)); labels[p.id] = t; labelLayer.addLayer(t);
+}
+unitLayer.eachLayer(l => { const b = l.getBounds(); prio[l.feature.properties.id] = (b.getNorth()-b.getSouth()) * (b.getEast()-b.getWest()); });
+// phone: labels that would overlap are hidden, larger units first (the selected unit always shows); zoom in for more
+function declutter(){
+  const items = Object.keys(labels).map(id => ({id, el: labels[id].getElement()})).filter(x => x.el);
+  const show = (x, on) => { x.el.style.visibility = on ? "" : "hidden"; const line = on && !near();
+    for (const l of callouts[x.id] || []) l.setStyle({opacity: line ? 1 : 0, fillOpacity: line ? 1 : 0}); };
+  if (!phone.matches) { items.forEach(x => show(x, true)); return; }
+  const rank = x => (x.id === state.unit ? 1e9 : 0) + (x.el.textContent.trim() && !/Sin datos/.test(x.el.textContent) ? 1e6 : 0) + prio[x.id];
+  items.sort((a, b) => rank(b) - rank(a));
+  const kept = [];
+  for (const x of items){
+    const r = x.el.getBoundingClientRect(), pad = 3;
+    const ok = r.width > 0 && !kept.some(k => r.left < k.right + pad && r.right > k.left - pad && r.top < k.bottom + pad && r.bottom > k.top - pad);
+    if (ok) kept.push(r); show(x, ok);
+  }
+}
+const compact = () => phone.matches && map.getZoom() < 7;      // phone, zoomed out: the artist only
+const near = () => map.getZoom() >= 8;                          // zoomed in: callout labels go back inside their unit
+function placeLabels(){
+  for (const f of DATA.units.features){
+    const p = f.properties; if (!(p.co && p.line)) continue;
+    const t = labels[p.id], dir = near() ? "center" : p.dir;
+    t.options.direction = dir; t.setLatLng(near() ? p.lab : p.co);
+    const e = t.getElement(); if (e) e.className = e.className.replace(/lbl-\w+/, "lbl-" + dir);
+  }
 }
 function styleUnit(f){
   const p = f.properties, sel = state.unit === p.id;
@@ -199,7 +248,7 @@ function refreshUnits(){
     const p = l.feature.properties; l.setStyle(styleUnit(l.feature));
     let node;
     if (state.mode === "top") {
-      node = p.win ? el("div", {}, credit(p.win, true), marks(p.win.m))
+      node = p.win ? (compact() ? el("div", {}, el("b", {}, p.win.a || p.win.s)) : el("div", {}, credit(p.win, true), marks(p.win.m)))
                    : el("div", {style:"color:#888;font-weight:400;font-style:italic"}, "Sin datos");
     } else {
       const n = (byUnit[p.id]||[]).filter(passes).length;
@@ -207,7 +256,10 @@ function refreshUnits(){
     }
     labels[p.id].setContent(node);
   });
+  requestAnimationFrame(declutter);
 }
+map.on("zoomend", () => { placeLabels(); refreshUnits(); }); map.on("moveend", () => requestAnimationFrame(declutter));
+phone.addEventListener("change", refreshUnits);
 
 const placeLayer = L.layerGroup().addTo(map);
 function refreshPlaces(){
@@ -215,9 +267,12 @@ function refreshPlaces(){
   for (const p of DATA.places){
     const cl = p.clips.map(x => clipIndex[p.u + "|" + x.c]).filter(c => c && passes(c));
     if (!cl.length) continue;
-    const m = L.circleMarker([p.lat, p.lon], {radius: 3 + 2.2*Math.sqrt(cl.length), color: "#7a2e2e",
-      weight: 1, fillColor: "#d9534f", fillOpacity: 0.85});
-    m.bindPopup(() => placePopup(p, cl), {maxHeight: 320, autoPanPadding: [20, 20]}); m.bindTooltip(p.n || "", {direction:"top"}); m.addTo(placeLayer);
+    const small = phone.matches;
+    const m = L.circleMarker([p.lat, p.lon], {radius: small ? 2 + 1.5*Math.sqrt(cl.length) : 3 + 2.2*Math.sqrt(cl.length),
+      color: "#7a2e2e", weight: small ? 0.8 : 1, fillColor: "#d9534f", fillOpacity: small ? 0.75 : 0.85});
+    m.bindPopup(() => placePopup(p, cl), {maxHeight: small ? 260 : 320, maxWidth: 260, autoPanPadding: [20, 20]});
+    if (!small) m.bindTooltip(p.n || "", {direction:"top"});
+    m.addTo(placeLayer);
   }
 }
 function placePopup(p, cl){
@@ -244,9 +299,21 @@ function showUnit(id){
     t.append(el("tr", {},
       el("td", {}, el("div", {class:"song"}, a(c.url, credit(c)), marks(c.m)),
          c.url ? null : el("div", {class:"muted"}, "sin vídeo oficial encontrado")),
-      el("td", {}, c.p || ""), el("td", {class:"v"}, fmt(c.v)), el("td", {}, ev)));
+      el("td", {class:"l"}, c.p || ""), el("td", {class:"v"}, fmt(c.v)), el("td", {class:"e"}, ev)));
   }
   d.append(t);
+}
+// phone: the bottom sheet
+const side = $("#side");
+function openSheet(on){ side.classList.toggle("open", on); $("#chev").textContent = on ? "▼" : "▲"; }
+$("#sheethead").addEventListener("click", () => { if (phone.matches) openSheet(!side.classList.contains("open")); });
+function focusUnit(id){
+  showUnit(id);
+  if (!phone.matches) return;
+  openSheet(true); side.scrollTop = $("#detail").offsetTop - $("#sheethead").offsetHeight - 6;
+  const f = unitLayer.getLayers().find(l => l.feature.properties.id === id);     // keep the unit above the sheet
+  const y = map.latLngToContainerPoint(f.getBounds().getCenter()).y, top = map.getSize().y - side.offsetHeight + 64;
+  if (y > top * 0.8) map.panBy([0, y - top * 0.45]);
 }
 
 function refresh(){ refreshUnits(); refreshPlaces(); if (state.unit) showUnit(state.unit); }
@@ -255,8 +322,13 @@ $("#minv").addEventListener("change", e => { state.minv = +e.target.value; refre
 $("#towns").addEventListener("change", e => { state.towns = e.target.checked; refresh(); });
 document.querySelectorAll(".src").forEach(cb => cb.addEventListener("change", e => {
   e.target.checked ? state.src.add(e.target.value) : state.src.delete(e.target.value); refresh(); }));
-$("#can").addEventListener("click", () => map.fitBounds([[27.3,-18.6],[29.8,-13.2]]));
-$("#pen").addEventListener("click", () => map.fitBounds([[35.2,-9.5],[43.9,4.4]]));
+const VIEWS = {"Península": [[35.2,-9.5],[43.9,4.4]], "Canarias": [[27.3,-18.6],[29.8,-13.2]]};
+const Views = L.Control.extend({options:{position:"topright"}, onAdd(){
+  const box = L.DomUtil.create("div", "leaflet-bar");
+  for (const [name, b] of Object.entries(VIEWS)){ const btn = el("button", {class:"mapbtn", type:"button"}, name);
+    btn.addEventListener("click", ev => { ev.stopPropagation(); map.fitBounds(b); }); box.append(btn); }
+  L.DomEvent.disableClickPropagation(box); return box; }});
+new Views().addTo(map);
 
 const foot = $("#foot");
 foot.append("Reproducciones: viewCount de YouTube tal como lo da la API, a " + (DATA.snapshot || "—") +
