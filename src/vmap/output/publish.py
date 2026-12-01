@@ -7,17 +7,24 @@
 
 YouTube Developer Policies: statistics may not be shown for more than 30 days, so publishing is refused
 when the view counts are older than MAX_AGE_DAYS; refresh them first (`vmap youtube` or `vmap rebuild`).
+
+`push()` (`vmap publish --push`, editor «Publicar») also commits and pushes the site repository as SITE_USER.
+Git never prompts (GIT_TERMINAL_PROMPT=0): the push needs saved credentials (credential helper or gh).
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import subprocess
 from datetime import date
 from pathlib import Path
 
 from vmap import config
 
 MAX_AGE_DAYS = 29
+SITE = config.ROOT / "site"
+SITE_USER = "gwenywere"
 README = """# Music videos filmed in each Spanish province and island
 
 Interactive map: the most viewed official music video with a documented filming location in each
@@ -58,3 +65,40 @@ def publish(dest: Path, today: date | None = None) -> dict:
         (dest / "README.md").write_text(README, encoding="utf-8")
     return {"dest": str(dest), "snapshot": str(snap), "age_days": age, "readme_written": wrote_readme,
             "files": sorted(p.name for p in dest.iterdir() if p.name != ".git")}
+
+
+def map_is_stale() -> bool:
+    """True when mapa.png is older than the last ranking (the rebuild ran without the static map)."""
+    png, winners = config.PROCESSED / "mapa.png", config.PROCESSED / "winners.csv"
+    return not png.exists() or (winners.exists() and png.stat().st_mtime < winners.stat().st_mtime)
+
+
+def _git(dest: Path, *args: str) -> str:
+    r = subprocess.run(["git", "-C", str(dest), *args], capture_output=True, text=True,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    if r.returncode:
+        raise RuntimeError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()}")
+    return r.stdout
+
+
+def push(dest: Path = SITE, user: str = SITE_USER, today: date | None = None) -> dict:
+    """publish(), then commit and push the site repository if anything changed."""
+    dest = Path(dest)
+    if not (dest / ".git").exists():
+        raise FileNotFoundError(f"{dest} is not a git repository")
+    who = _git(dest, "config", "user.name").strip()
+    if who != user:
+        raise ValueError(f"{dest} commits as {who!r}, expected {user!r} (git -C {dest} config user.name)")
+    res = publish(dest, today)
+    changed = _git(dest, "status", "--porcelain").splitlines()
+    res["changed"] = [c[3:] for c in changed]
+    if not changed:
+        res["pushed"] = False
+        return res
+    _git(dest, "add", "-A")
+    _git(dest, "commit", "-q", "-m", f"Update site {(today or date.today()).isoformat()} "
+                                     f"(views snapshot {res['snapshot']})")
+    _git(dest, "push", "-q")
+    res["pushed"] = True
+    res["commit"] = _git(dest, "log", "-1", "--format=%h %s").strip()
+    return res

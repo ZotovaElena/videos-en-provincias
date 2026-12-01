@@ -7,6 +7,8 @@ Tabs:
                   (quoted from a source, or the person's own observation of the video)
   Reconstruir     runs `vmap rebuild` (manual → extract → resolve → youtube without new searches → rank
                   → review → explore [→ plot]) and shows its output
+                  Publicar: copies the explorer and the map into site/ and pushes it to GitHub Pages
+                  (output/publish.push; redraws the static map first if it is older than the ranking)
 Only requests whose Host is this server and whose body is JSON are accepted (no cross-site writes).
 """
 from __future__ import annotations
@@ -20,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pandas as pd
 
 from vmap import config
+from vmap.output import publish
 from vmap.output.review import snippet_around
 from vmap.sources import manual
 from vmap.sources.manual import (MANUAL_COLUMNS, MANUAL_CSV, OVERRIDE_COLUMNS, OVERRIDES, VIDEO_COLUMNS,
@@ -98,6 +101,39 @@ def rebuild(plot: bool) -> str:
     return r.stdout[-6000:] + (r.stderr[-2000:] if r.returncode else "")
 
 
+SITE_URL = "https://gwenywere.github.io/music-video-provinces/"
+
+
+def site_status() -> dict:
+    """Age of the view counts in the explorer and whether the static map needs redrawing."""
+    try:
+        snap = publish.snapshot_date((config.PROCESSED / "explorer.html").read_text(encoding="utf-8"))
+        age = (pd.Timestamp.today().date() - snap).days
+    except (FileNotFoundError, ValueError):
+        snap, age = None, None
+    return {"snapshot": str(snap) if snap else None, "age": age, "max_age": publish.MAX_AGE_DAYS,
+            "map_stale": publish.map_is_stale(), "url": SITE_URL}
+
+
+def publish_site() -> str:
+    """Redraw the static map if it is stale, then copy into site/, commit and push; returns a log."""
+    log = []
+    if publish.map_is_stale():
+        r = subprocess.run([sys.executable, "-m", "vmap.cli", "plot"], capture_output=True, text=True, cwd=config.ROOT)
+        log.append("== vmap plot (el mapa estático era anterior a la última reconstrucción)\n" + r.stdout[-2000:])
+        if r.returncode:
+            return "\n".join(log) + r.stderr[-2000:] + "\nNO PUBLICADO"
+    try:
+        res = publish.push()
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        return "\n".join(log + [f"NO PUBLICADO: {e}"])
+    log.append("== publicar")
+    log += [f"{k:12s} {v}" for k, v in res.items()]
+    log.append(f"Publicado: {SITE_URL} (tarda 1–2 min; recarga con Ctrl+F5)" if res["pushed"]
+               else "La web ya estaba al día: nada que publicar.")
+    return "\n".join(log)
+
+
 def page_data() -> dict:
     p = config.PROCESSED
     winners = pd.read_csv(p / "winners.csv", dtype={"unit_id": str})
@@ -123,7 +159,7 @@ def page_data() -> dict:
                      "v": None if g("view_count") is None else int(g("view_count")), "url": g("youtube_url"),
                      "st": r.status, "m": g("mark") or "", "why": g("reasons") or "", "ev": evs})
     munis = pd.read_csv(config.INTERIM / "municipalities.csv", dtype=str)
-    return {"units": [{"id": w.unit_id, "name": w.unit_name, "win": w.clip_id if w.has_data else None}
+    return {"site": site_status(), "units": [{"id": w.unit_id, "name": w.unit_name, "win": w.clip_id if w.has_data else None}
                       for w in winners.itertuples(index=False)],
             "rows": rows, "overrides": read_csv(OVERRIDES, OVERRIDE_COLUMNS).to_dict("records"),
             "manual": read_csv(MANUAL_CSV, MANUAL_COLUMNS).to_dict("records"),
@@ -186,7 +222,14 @@ pre{white-space:pre-wrap;background:#111;color:#ddd;padding:12px;border-radius:6
 <section class="tab" id="tab-build"><p>Vuelve a calcular todo con tus decisiones y los vídeos añadidos
 (sin búsquedas nuevas): manual → extract → resolve → youtube → rank → review → explore.</p>
 <label><input type="checkbox" id="withplot"> También el mapa estático (≈1 min más)</label>
-<p><button id="go">Reconstruir</button> <span id="buildst" class="muted"></span></p><pre id="log"></pre></section>
+<p><button id="go">Reconstruir</button> <span id="buildst" class="muted"></span></p>
+<h3>Publicar en la web</h3>
+<p>Copia el explorador y el mapa a <code>site/</code> y los sube a GitHub Pages
+(<a id="siteurl" target="_blank" rel="noopener"></a>). Si el mapa estático es anterior a la última reconstrucción,
+se vuelve a dibujar antes.</p>
+<p id="sitest" class="muted"></p>
+<p><button id="pub">Publicar</button> <span id="pubst" class="muted"></span></p>
+<pre id="log"></pre></section>
 
 <script>
 let D = null, unit = null, onlyPending = false;
@@ -199,7 +242,7 @@ const link = (u,t,title) => safe(u) ? el("a",{href:safe(u),target:"_blank",rel:"
 const fmt = n => n==null ? "—" : n.toLocaleString("es-ES");
 async function api(path, body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
  if(!r.ok) throw new Error(await r.text()); return r.json()}
-async function load(){D = await (await fetch("/api/data")).json(); renderUnits(); renderList(); renderManual();
+async function load(){D = await (await fetch("/api/data")).json(); renderSite(); renderUnits(); renderList(); renderManual();
  const dl=$("#places"); dl.replaceChildren(...D.places.map(p=>el("option",{value:p})));}
 const saved = (u,c) => D.overrides.find(o => o.unit_id===u && o.clip_id===c);
 const savedVideo = c => (D.videos.find(v => v.clip_id === c) || {}).youtube_id || "";
@@ -283,6 +326,16 @@ $("#addf").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.
   try { const r = await api("/api/manual", row);
     if (r.error){ msg.className="msg err"; msg.textContent = r.error; } else { msg.className="msg ok"; msg.textContent="Guardado. Pulsa «Reconstruir» para incluirlo."; e.target.reset(); await load(); }
   } catch(err){ msg.className="msg err"; msg.textContent = String(err); } };
+function renderSite(){ const s = D.site; $("#siteurl").href = s.url; $("#siteurl").textContent = s.url;
+  const st = $("#sitest"); st.className = "muted";
+  if (s.age == null) { st.textContent = "Sin fecha de reproducciones: reconstruye primero."; return; }
+  st.textContent = `Reproducciones del ${s.snapshot} (hace ${s.age} días; YouTube permite mostrarlas hasta ${s.max_age}).`
+    + (s.map_stale ? " El mapa estático se redibujará (≈1 min)." : "");
+  if (s.age > s.max_age - 8) { st.className = "msg err"; st.textContent += " Reconstruye pronto para refrescarlas."; } }
+$("#pub").onclick = async () => { if (!confirm("¿Publicar en " + D.site.url + "? La página es pública.")) return;
+  const b=$("#pub"); b.disabled=true; $("#pubst").textContent="publicando…"; $("#log").textContent="";
+  try { const r = await api("/api/publish",{}); $("#log").textContent = r.log; $("#pubst").textContent = /NO PUBLICADO/.test(r.log) ? "error" : "hecho"; await load(); }
+  catch(err){ $("#log").textContent = String(err); $("#pubst").textContent="error"; } b.disabled=false; };
 $("#go").onclick = async () => { if (pending.size && !confirm("Hay cambios sin guardar; no se incluirán. ¿Reconstruir igualmente?")) return; const b=$("#go"); b.disabled=true; $("#buildst").textContent="trabajando… (1–3 min)"; $("#log").textContent="";
   try { const r = await api("/api/rebuild",{plot:$("#withplot").checked}); $("#log").textContent = r.log; $("#buildst").textContent="hecho"; await load(); }
   catch(err){ $("#log").textContent = String(err); $("#buildst").textContent="error"; } b.disabled=false; };
@@ -335,6 +388,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if self.path == "/api/rebuild":
                 return self._json({"log": rebuild(bool(body.get("plot")))})
+            if self.path == "/api/publish":
+                return self._json({"log": publish_site()})
         except (KeyError, ValueError) as e:
             return self._json({"error": str(e)}, 400)
         self._send(404, b"not found", "text/plain")

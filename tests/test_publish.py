@@ -1,4 +1,5 @@
 """Offline tests for copying the public page into a GitHub Pages folder."""
+import subprocess
 from datetime import date
 
 import pytest
@@ -31,3 +32,39 @@ def test_publish_refuses_stale_view_counts(processed):
     with pytest.raises(ValueError, match="days old"):
         publish.publish(processed, today=date(2027, 1, 5))
     assert not (processed / "index.html").exists()
+
+
+def _git(*args):
+    subprocess.run(["git", *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def site_repo(processed, tmp_path):
+    """The site folder as a git repo whose remote is a local bare repository (no network)."""
+    remote = tmp_path / "remote.git"
+    _git("init", "-q", "--bare", "-b", "main", str(remote))
+    _git("-C", str(processed), "init", "-q", "-b", "main")
+    _git("-C", str(processed), "config", "user.name", "gwenywere")
+    _git("-C", str(processed), "config", "user.email", "site@example.invalid")
+    _git("-C", str(processed), "remote", "add", "origin", str(remote))
+    (processed / "README.md").write_text("site")
+    _git("-C", str(processed), "add", "-A")
+    _git("-C", str(processed), "commit", "-q", "-m", "init")
+    _git("-C", str(processed), "push", "-q", "-u", "origin", "main")
+    return processed, remote
+
+
+def test_push_commits_and_pushes_then_nothing_to_do(site_repo):
+    site, remote = site_repo
+    res = publish.push(site, today=date(2026, 12, 10))
+    assert res["pushed"] and "index.html" in res["changed"]
+    log = subprocess.run(["git", "-C", str(remote), "log", "-1", "--format=%an %s"], capture_output=True, text=True).stdout
+    assert log.startswith("gwenywere Update site 2026-12-10 (views snapshot 2026-11-30)")
+    assert publish.push(site, today=date(2026, 12, 10))["pushed"] is False
+
+
+def test_push_refuses_other_identity(site_repo):
+    site, _ = site_repo
+    with pytest.raises(ValueError, match="expected 'someone-else'"):
+        publish.push(site, user="someone-else", today=date(2026, 12, 10))
+    assert not (site / "index.html").exists()

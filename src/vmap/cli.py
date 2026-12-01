@@ -219,13 +219,14 @@ def explore() -> None:
 
 
 @app.command()
-def publish(dest: str = typer.Argument("site", help="Folder of the site repository (its own git repo).")) -> None:
+def publish(dest: str = typer.Argument("site", help="Folder of the site repository (its own git repo)."),
+            push: bool = typer.Option(False, "--push", help="Also commit and push the site repository.")) -> None:
     """Copy explorer.html (as index.html) and mapa.png into a GitHub Pages folder; refuses stale view counts."""
     from vmap.output import publish as pb
 
     try:
-        res = pb.publish(dest)
-    except (FileNotFoundError, ValueError) as e:
+        res = pb.push(dest) if push else pb.publish(dest)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
         typer.echo(f"NOT PUBLISHED: {e}")
         raise typer.Exit(1)
     for k, v in res.items():
