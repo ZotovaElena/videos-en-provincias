@@ -9,7 +9,7 @@ Outputs (data/processed/):
   clips_by_place.csv      every (clip, place) pair that is not rejected, for town markers
 Manual review is the final word: a (clip, unit) pair accepted or forced in overrides.csv, or backed by a row
 of data/manual/manual_evidence.csv, is "reviewed" (column `reviewed`).
-Mark: † partial or shared area. (No weak-source mark: every winner is reviewed by hand.)
+Mark: MARK (*) partial or shared area. (No weak-source mark: every winner is reviewed by hand.)
 Only raw viewCount values are used (selection of the maximum; no sums or averages).
 """
 from __future__ import annotations
@@ -26,6 +26,8 @@ from vmap.territory import units as un
 PROCESSED = config.PROCESSED
 VIDEO_COLS = ["clip_id", "youtube_id", "youtube_url", "title", "channel_title", "channel_url", "view_count",
               "views_snapshot_date"]
+
+MARK = "*"                     # filmed only partly there, or in an area shared by several units
 
 
 def apply_overrides(locs: pd.DataFrame, ov: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
@@ -79,7 +81,7 @@ def manual_evidence_ids() -> set[str]:
 
 
 def marks(row) -> str:
-    return "†" if bool(row["partial"]) or bool(row["shared_area"]) else ""
+    return MARK if bool(row["partial"]) or bool(row["shared_area"]) else ""
 
 
 def rank(locs: pd.DataFrame, videos: pd.DataFrame, unit_names: dict[str, str], top_n: int = 5):

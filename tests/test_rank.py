@@ -19,8 +19,8 @@ def vid(clip, views):
 
 def test_marks():
     assert rank.marks(loc("1", "28")) == ""
-    assert rank.marks(loc("1", "28", partial=True)) == "†"
-    assert rank.marks(loc("1", "28", shared=True)) == "†"
+    assert rank.marks(loc("1", "28", partial=True)) == "*"
+    assert rank.marks(loc("1", "28", shared=True)) == "*"
 
 
 def test_winner_is_max_views_among_confirmed_with_video():
@@ -91,8 +91,8 @@ def test_label_text_and_point():
 
     from vmap.output.labels import CALLOUTS, credit_lines, label_point, placement
 
-    w = {"has_data": True, "artist_display": "Shakira", "song_display": "Chantaje", "mark": "†"}
-    assert credit_lines(w) == ("Shakira", "Chantaje †")                 # no dash: artist and song apart
+    w = {"has_data": True, "artist_display": "Shakira", "song_display": "Chantaje", "mark": "*"}
+    assert credit_lines(w) == ("Shakira", "Chantaje *")                 # no dash: artist and song apart
     assert credit_lines({"has_data": False}) == ("", "")
     assert placement("48")["line"] and not placement("28")["line"] and placement("41") is None
     assert all(d in ("center", "top", "bottom", "left", "right") for _, _, d in CALLOUTS.values())

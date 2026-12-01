@@ -3,7 +3,7 @@
 Mainland + Balearics + Ceuta + Melilla in EPSG:25830; Canary Islands in a framed inset (EPSG:32628),
 lower left. Sea light blue, neighbouring countries beige (Natural Earth), units in pastel colours from a
 greedy graph colouring of the adjacency graph (neighbours never share a colour), "Sin datos" in grey.
-Each label: the artist in bold, the song (+ †) on the next line, at a fixed position: inside the unit, or for
+Each label: the artist in bold, the song (+ the * mark) on the next line, at a fixed position: inside the unit, or for
 small and crowded units in the sea with a thin line (output/labels.py; Canary inset: CANARY_LABELS).
 Overlapping labels are reported by `vmap plot`. In the SVG each label links to its YouTube video.
 """
@@ -20,6 +20,7 @@ from matplotlib.offsetbox import AnnotationBbox, TextArea, VPacker  # noqa: E402
 from pyproj import Transformer  # noqa: E402
 
 from vmap import config  # noqa: E402
+from vmap.output.rank import MARK  # noqa: E402
 from vmap.output.labels import credit_lines, label_point, placement  # noqa: E402
 from vmap.territory import units as un  # noqa: E402
 
@@ -28,7 +29,7 @@ NODATA, SEA, LAND, EDGE = "#d9d9d9", "#dcebf5", "#eee6d3", "#6f6f6f"
 NEIGHBOURS = ["PRT", "FRA", "AND", "MAR", "DZA", "GIB", "SAH"]
 CANARIAS = ("35", "38")
 TITLE = "El videoclip más visto en YouTube rodado en cada provincia e isla"
-LEGEND = "† Rodado solo en parte allí o en una comarca compartida"
+LEGEND = f"{MARK} Rodado solo en parte allí o en una zona compartida por varias provincias"
 # Canary Islands inset: positions (lat, lon, direction) of every label, all with a line (the inset is small)
 CANARY_LABELS = {
     "38-LPA": (29.15, -17.95, "top"),     # La Palma
