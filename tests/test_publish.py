@@ -68,3 +68,24 @@ def test_push_refuses_other_identity(site_repo):
     with pytest.raises(ValueError, match="expected 'someone-else'"):
         publish.push(site, user="someone-else", today=date(2026, 12, 10))
     assert not (site / "index.html").exists()
+
+
+def _page(clips, winner, places):
+    import json
+    feats = [{"properties": {"id": "28", "name": "Madrid", "win": winner}}]
+    data = {"units": {"features": feats}, "clips": clips, "places": places, "snapshot": "2026-11-30"}
+    return "<script>\nconst DATA = " + json.dumps(data) + ";\n</script>"
+
+
+def test_changes_lists_songs_winners_and_towns():
+    a = {"u": "28", "c": "a", "s": "Rosas", "a": "La Oreja de Van Gogh"}
+    b = {"u": "28", "c": "b", "s": "Otra", "a": "Alguien"}
+    old = _page([a], {"c": "a", "s": "Rosas", "a": "La Oreja de Van Gogh"}, [{"k": "x", "n": "Madrid", "u": "28"}])
+    new = _page([a, b], {"c": "b", "s": "Otra", "a": "Alguien"},
+                [{"k": "x", "n": "Madrid", "u": "28"}, {"k": "y", "n": "Alcalá de Henares", "u": "28"}])
+    out = publish.changes(old, new)
+    assert out[:2] == ["Videoclips añadidos (1):", "  Madrid: «Otra» (Alguien)"]
+    assert "  Madrid: «Rosas» (La Oreja de Van Gogh) → «Otra» (Alguien)" in out
+    assert "Localidades nuevas (1): Alcalá de Henares (Madrid)" in out
+    assert publish.changes(new, new)[0].startswith("Sin cambios")
+    assert publish.changes(None, new)[0].startswith("Primera publicación")

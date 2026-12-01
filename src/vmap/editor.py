@@ -128,7 +128,8 @@ def publish_site() -> str:
     except (FileNotFoundError, ValueError, RuntimeError) as e:
         return "\n".join(log + [f"NO PUBLICADO: {e}"])
     log.append("== publicar")
-    log += [f"{k:12s} {v}" for k, v in res.items()]
+    log += [f"{k:12s} {v}" for k, v in res.items() if k != "changes"]
+    log += ["", "== cambios en la web"] + res["changes"] + [""]
     log.append(f"Publicado: {SITE_URL} (tarda 1–2 min; recarga con Ctrl+F5)" if res["pushed"]
                else "La web ya estaba al día: nada que publicar.")
     return "\n".join(log)

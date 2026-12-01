@@ -230,7 +230,9 @@ def publish(dest: str = typer.Argument("site", help="Folder of the site reposito
         typer.echo(f"NOT PUBLISHED: {e}")
         raise typer.Exit(1)
     for k, v in res.items():
-        typer.echo(f"{k:15s} {v}")
+        if k != "changes":
+            typer.echo(f"{k:15s} {v}")
+    typer.echo("\n".join(["", "changes:"] + res["changes"]))
 
 
 @app.command()
